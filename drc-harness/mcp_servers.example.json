@@ -5,7 +5,8 @@
       "command": "/absolute/path/to/python",
       "args": ["-m", "your_mcp_server"],
       "env": {},
-      "cwd": null
+      "cwd": null,
+      "connect_timeout": 20
     }
   }
 }

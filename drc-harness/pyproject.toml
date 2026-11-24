@@ -1,7 +1,7 @@
 [project]
 name = "autodrc"
 version = "0.1.0"
-description = "A PySide6 desktop chatbot that lets a model call tools on local MCP servers"
+description = "An agentic system designed to assist with debugging and repairing Design Rule Check (DRC) violations in analog IC layouts"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
