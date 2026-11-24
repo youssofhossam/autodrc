@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from google.genai import types
 
 from app.agent.controller import AgentController, AgentError
 from app.agent.events import (
@@ -13,6 +12,7 @@ from app.agent.events import (
     ToolResultEvent,
 )
 from app.instructions import system_instruction_provider
+from app.llm.messages import Content, FunctionResponse
 from app.mcp_client.client import MCPConnectionError, ToolResult
 from tests.conftest import (
     FakeMCP,
@@ -24,8 +24,8 @@ from tests.conftest import (
 )
 
 
-def _function_responses(contents: list[types.Content]) -> list[types.FunctionResponse]:
-    responses: list[types.FunctionResponse] = []
+def _function_responses(contents: list[Content]) -> list[FunctionResponse]:
+    responses: list[FunctionResponse] = []
     for content in contents:
         for part in content.parts or []:
             if part.function_response is not None:
@@ -147,7 +147,7 @@ async def test_multiple_function_calls_in_one_response() -> None:
 
 
 @pytest.mark.asyncio
-async def test_tool_execution_failure_is_returned_to_gemini() -> None:
+async def test_tool_execution_failure_is_returned_to_the_model() -> None:
     llm = ScriptedLLM(
         [
             tool_call_response(function_call("echo", {"text": "boom"})),
@@ -182,7 +182,7 @@ async def test_unavailable_mcp_server_fails_cleanly() -> None:
 
 
 @pytest.mark.asyncio
-async def test_failed_first_gemini_request_rolls_back_user_message() -> None:
+async def test_failed_first_model_request_rolls_back_user_message() -> None:
     llm = ScriptedLLM([RuntimeError("network down")])
     agent = AgentController(llm, FakeMCP())
 
@@ -426,11 +426,8 @@ async def test_user_can_deny_a_tool_call() -> None:
 
 
 @pytest.mark.asyncio
-async def test_empty_gemini_response_raises_clear_error() -> None:
-    empty = types.GenerateContentResponse(
-        candidates=[types.Candidate(content=types.Content(role="model", parts=[]))]
-    )
-    llm = ScriptedLLM([empty])
+async def test_empty_model_response_raises_clear_error() -> None:
+    llm = ScriptedLLM([Content(role="model", parts=[])])
     agent = AgentController(llm, FakeMCP())
 
     with pytest.raises(AgentError, match="neither text nor a function call"):
@@ -438,7 +435,7 @@ async def test_empty_gemini_response_raises_clear_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_large_tool_result_is_truncated_before_gemini() -> None:
+async def test_large_tool_result_is_truncated_before_the_model() -> None:
     llm = ScriptedLLM(
         [
             tool_call_response(function_call("echo", {"text": "x"})),
@@ -555,50 +552,6 @@ def test_model_can_be_changed_between_requests() -> None:
         agent.set_model("  ")
 
 
-def test_provider_can_be_changed_between_requests() -> None:
-    first = ScriptedLLM([text_response("ok")])
-    second = ScriptedLLM([text_response("ok")])
-    created: list[tuple[str, str]] = []
-
-    def factory(provider: str, model: str):
-        created.append((provider, model))
-        second.model = model
-        return second
-
-    agent = AgentController(first, FakeMCP(), llm_factory=factory)
-
-    agent.set_provider("openrouter", "openrouter-model")
-
-    assert created == [("openrouter", "openrouter-model")]
-    assert agent.model == "openrouter-model"
-
-    with pytest.raises(AgentError, match="cannot be empty"):
-        agent.set_provider("openrouter", "  ")
-
-
-def test_provider_cannot_be_changed_without_a_factory() -> None:
-    agent = AgentController(ScriptedLLM([text_response("ok")]), FakeMCP())
-
-    with pytest.raises(AgentError, match="does not support"):
-        agent.set_provider("openrouter", "some-model")
-
-
-@pytest.mark.asyncio
-async def test_switching_provider_closes_the_retired_client() -> None:
-    first = ScriptedLLM([text_response("ok")])
-    second = ScriptedLLM([text_response("ok")])
-    agent = AgentController(
-        first, FakeMCP(), llm_factory=lambda _provider, _model: second
-    )
-
-    await agent.start()
-    agent.set_provider("openrouter", "openrouter-model")
-    await agent.start()
-
-    assert first.closed is True
-    assert second.closed is False
-
-
 @pytest.mark.asyncio
 async def test_only_discovered_tools_are_exposed() -> None:
     llm = ScriptedLLM([text_response("ok")])
@@ -609,4 +562,4 @@ async def test_only_discovered_tools_are_exposed() -> None:
 
     tool_set = llm.tool_sets[0]
     assert {tool.name for tool in tool_set.mcp_tools} == {"alpha", "beta"}
-    assert len(tool_set.declarations) == 2
+    assert len(tool_set.specs) == 2

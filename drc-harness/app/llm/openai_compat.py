@@ -1,11 +1,11 @@
-"""OpenRouter adapter built on the OpenAI-compatible chat completions API.
+"""Adapter for OpenAI-compatible chat completions endpoints.
 
-OpenRouter exposes many models behind one endpoint and accepts MCP JSON
-Schema directly, so this module does not use the Gemini schema converter.
+Sovereign EG exposes the OpenAI ``/chat/completions`` API and accepts MCP JSON
+Schema directly, so this module owns the translation between the agent's
+provider-neutral history and OpenAI messages.
 
-The rest of the application still treats conversation history as Gemini
-`types.Content` objects. That keeps the agent loop provider-neutral at its
-boundary while this adapter translates to and from OpenAI messages.
+Conversation history is stored as :mod:`app.llm.messages` dataclasses, which
+keeps the agent loop free of any provider SDK.
 """
 
 from __future__ import annotations
@@ -14,10 +14,8 @@ import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from types import MappingProxyType
 from typing import Any
 
-from google.genai import types
 from openai import (
     APIConnectionError,
     APIStatusError,
@@ -25,56 +23,55 @@ from openai import (
     OpenAIError,
 )
 
-from app.llm.schema import ToolSet, build_specs
+from app.llm.messages import Content, FunctionCall, Part
+from app.llm.schema import ToolSet, build_tool_set
 from app.mcp_client.client import MCPTool
 
 logger = logging.getLogger(__name__)
 
 _API_KEY_PATTERN = re.compile(r"sk-(?:or-v1-)?[0-9A-Za-z_\-]{16,}")
-_FINISH_REASONS = {
-    "stop": types.FinishReason.STOP,
-    "length": types.FinishReason.MAX_TOKENS,
-    "tool_calls": types.FinishReason.STOP,
-    "content_filter": types.FinishReason.SAFETY,
-}
 
 
-class OpenRouterError(RuntimeError):
-    """An OpenRouter request failed. Messages never contain the API key."""
+class OpenAICompatError(RuntimeError):
+    """An OpenAI-compatible request failed. Messages never contain the API key."""
 
 
-class OpenRouterClient:
+class OpenAICompatClient:
+    """Base client for an OpenAI-compatible chat completions endpoint.
+
+    Subclasses set :attr:`provider_name` (for messages), :attr:`api_key_env`
+    and :attr:`model_env` (for error hints), and :attr:`error_class`.
+    """
+
+    provider_name = "OpenAI-compatible provider"
+    api_key_env = "API_KEY"
+    model_env = "MODEL"
+    error_class: type[OpenAICompatError] = OpenAICompatError
+
     def __init__(
         self,
         api_key: str,
         model: str,
         *,
-        base_url: str = "https://openrouter.ai/api/v1",
+        base_url: str,
         system_instruction: str | None = None,
         temperature: float | None = None,
-        site_url: str = "",
-        app_name: str = "",
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         if not api_key:
-            raise OpenRouterError("OPENROUTER_API_KEY is not set.")
+            raise self.error_class(f"{self.api_key_env} is not set.")
         if not model:
-            raise OpenRouterError("OPENROUTER_MODEL is not set.")
+            raise self.error_class(f"{self.model_env} is not set.")
 
         self._api_key = api_key
         self._model = model
         self._system_instruction = system_instruction
         self._temperature = temperature
 
-        headers: dict[str, str] = {}
-        if site_url:
-            headers["HTTP-Referer"] = site_url
-        if app_name:
-            headers["X-Title"] = app_name
-
         self._client = AsyncOpenAI(
             api_key=api_key,
             base_url=base_url,
-            default_headers=headers or None,
+            default_headers=dict(headers) if headers else None,
         )
 
     @property
@@ -82,30 +79,25 @@ class OpenRouterClient:
         return self._model
 
     def set_model(self, model: str) -> None:
-        """Use another OpenRouter model for subsequent requests."""
+        """Use another model for subsequent requests."""
 
         name = model.strip()
         if not name:
-            raise OpenRouterError("OPENROUTER_MODEL is not set.")
+            raise self.error_class(f"{self.model_env} is not set.")
         self._model = name
 
     def build_tools(self, mcp_tools: Sequence[MCPTool]) -> ToolSet:
         """Expose MCP tools with the original JSON Schema."""
 
-        specs, by_name = build_specs(mcp_tools)
-        return ToolSet(
-            mcp_tools=tuple(mcp_tools),
-            specs=specs,
-            by_function_name=MappingProxyType(by_name),
-        )
+        return build_tool_set(mcp_tools)
 
     async def generate(
         self,
-        contents: Sequence[types.Content],
+        contents: Sequence[Content],
         tool_set: ToolSet,
         system_instruction: str | None = None,
-    ) -> types.GenerateContentResponse:
-        """Send the complete conversation to OpenRouter and return its response.
+    ) -> Content:
+        """Send the complete conversation to the endpoint and return its turn.
 
         ``system_instruction`` overrides the client's default for this request,
         which lets the controller re-read ``AGENTS.md`` on every turn.
@@ -136,6 +128,7 @@ class OpenRouterClient:
         if self._temperature is not None:
             request["temperature"] = self._temperature
 
+        provider = self.provider_name
         try:
             completion = await self._client.chat.completions.create(**request)
         except APIStatusError as exc:
@@ -143,53 +136,87 @@ class OpenRouterClient:
             detail = self._redact(getattr(exc, "message", None) or str(exc))
             if len(detail) > 4_000:
                 detail = f"{detail[:4_000]}... [truncated]"
-            raise OpenRouterError(
-                f"OpenRouter API error ({code}):{_status_hint(code)} {detail}"
+            raise self.error_class(
+                f"{provider} API error ({code}):{self._status_hint(code)} {detail}"
             ) from None
         except APIConnectionError as exc:
             detail = self._redact(str(exc)) or type(exc).__name__
-            raise OpenRouterError(
-                f"Could not reach OpenRouter ({type(exc).__name__}): {detail}"
+            raise self.error_class(
+                f"Could not reach {provider} ({type(exc).__name__}): {detail}"
             ) from None
         except OpenAIError as exc:
             detail = self._redact(str(exc)) or type(exc).__name__
-            raise OpenRouterError(
-                f"OpenRouter request failed ({type(exc).__name__}): {detail}"
+            raise self.error_class(
+                f"{provider} request failed ({type(exc).__name__}): {detail}"
             ) from None
         except Exception as exc:  # noqa: BLE001 - network/transport errors
             detail = self._redact(str(exc)) or type(exc).__name__
-            raise OpenRouterError(
-                f"OpenRouter request failed ({type(exc).__name__}): {detail}"
+            raise self.error_class(
+                f"{provider} request failed ({type(exc).__name__}): {detail}"
             ) from None
 
-        return _to_gemini_response(completion)
+        return self._to_content(completion)
 
     def _redact(self, text: str) -> str:
         text = text.replace(self._api_key, "[redacted]")
         return _API_KEY_PATTERN.sub("[redacted]", text)
 
+    def _status_hint(self, code: Any) -> str:
+        if code in (401, 403):
+            return f" Check {self.api_key_env}."
+        if code == 404:
+            return f" Check {self.model_env}."
+        if code == 429:
+            return " Rate limit reached; wait and retry."
+        if code == 400:
+            return (
+                f" Check {self.model_env} and the request; the model may not "
+                "support tool calling."
+            )
+        return ""
+
+    def _to_content(self, completion: Any) -> Content:
+        """Convert an OpenAI completion into one model turn."""
+
+        choices = getattr(completion, "choices", None) or []
+        if not choices:
+            raise self.error_class(f"{self.provider_name} returned no choices.")
+
+        choice = choices[0]
+        message = choice.message
+        parts: list[Part] = []
+
+        text = _message_text(getattr(message, "content", None))
+        if text:
+            parts.append(Part(text=text))
+
+        for call in getattr(message, "tool_calls", None) or []:
+            function = getattr(call, "function", None)
+            if function is None:
+                continue
+            parts.append(
+                Part(
+                    function_call=FunctionCall(
+                        name=getattr(function, "name", None) or "",
+                        arguments=_parse_arguments(
+                            getattr(function, "arguments", None)
+                        ),
+                        id=getattr(call, "id", None),
+                    )
+                )
+            )
+
+        finish_name = getattr(choice, "finish_reason", None)
+        if not parts:
+            suffix = f" (finish reason: {finish_name})" if finish_name else ""
+            raise self.error_class(
+                f"{self.provider_name} returned an empty response{suffix}."
+            )
+
+        return Content(role="model", parts=parts)
+
     async def aclose(self) -> None:
         await self._client.close()
-
-
-def _status_hint(code: Any) -> str:
-    if code in (401, 403):
-        return " Check OPENROUTER_API_KEY."
-    if code == 402:
-        return " Add credits at https://openrouter.ai/settings/credits."
-    if code == 404:
-        return (
-            " Check OPENROUTER_MODEL; some models have no endpoint that "
-            "supports tool calling."
-        )
-    if code == 429:
-        return " Rate limit reached; wait and retry, or use a paid model."
-    if code == 400:
-        return (
-            " Check OPENROUTER_MODEL and the request; the model may not "
-            "support tool calling."
-        )
-    return ""
 
 
 def _tool_parameters(schema: Mapping[str, Any]) -> dict[str, Any]:
@@ -200,9 +227,9 @@ def _tool_parameters(schema: Mapping[str, Any]) -> dict[str, Any]:
 
 def _to_openai_messages(
     system_instruction: str | None,
-    contents: Sequence[types.Content],
+    contents: Sequence[Content],
 ) -> list[dict[str, Any]]:
-    """Translate the agent's Gemini-shaped history into OpenAI messages."""
+    """Translate the agent's neutral history into OpenAI messages."""
 
     messages: list[dict[str, Any]] = []
     if system_instruction:
@@ -231,7 +258,7 @@ def _to_openai_messages(
                             "type": "function",
                             "function": {
                                 "name": name,
-                                "arguments": _arguments_json(call.args),
+                                "arguments": _arguments_json(call.arguments),
                             },
                         }
                     )
@@ -314,53 +341,6 @@ def _tool_response_text(payload: Any) -> str:
     return str(payload)
 
 
-def _to_gemini_response(completion: Any) -> types.GenerateContentResponse:
-    """Wrap an OpenAI completion in the response shape the controller expects."""
-
-    choices = getattr(completion, "choices", None) or []
-    if not choices:
-        raise OpenRouterError("OpenRouter returned no choices.")
-
-    choice = choices[0]
-    message = choice.message
-    parts: list[types.Part] = []
-
-    text = _message_text(getattr(message, "content", None))
-    if text:
-        parts.append(types.Part(text=text))
-
-    for call in getattr(message, "tool_calls", None) or []:
-        function = getattr(call, "function", None)
-        if function is None:
-            continue
-        arguments = _parse_arguments(getattr(function, "arguments", None))
-        parts.append(
-            types.Part(
-                function_call=_make_function_call(
-                    getattr(function, "name", None) or "",
-                    arguments,
-                    getattr(call, "id", None),
-                )
-            )
-        )
-
-    finish_name = getattr(choice, "finish_reason", None)
-    if not parts:
-        suffix = f" (finish reason: {finish_name})" if finish_name else ""
-        raise OpenRouterError(f"OpenRouter returned an empty response{suffix}.")
-
-    return types.GenerateContentResponse(
-        candidates=[
-            types.Candidate(
-                content=types.Content(role="model", parts=parts),
-                finish_reason=_FINISH_REASONS.get(
-                    str(finish_name or "").lower(), types.FinishReason.OTHER
-                ),
-            )
-        ]
-    )
-
-
 def _message_text(content: Any) -> str:
     if isinstance(content, str):
         return content
@@ -392,13 +372,3 @@ def _parse_arguments(raw: Any) -> Any:
             # to the model through its normal argument-error path.
             return raw
     return raw
-
-
-def _make_function_call(
-    name: str, arguments: Any, call_id: str | None
-) -> types.FunctionCall:
-    if isinstance(arguments, Mapping):
-        return types.FunctionCall(name=name, args=dict(arguments), id=call_id)
-    # Pydantic's FunctionCall expects a mapping. Malformed arguments are kept
-    # as a string so the controller can return a useful error to the model.
-    return types.FunctionCall.model_construct(name=name, args=arguments, id=call_id)

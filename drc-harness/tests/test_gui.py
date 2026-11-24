@@ -4,7 +4,6 @@ import asyncio
 import os
 import time
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -23,18 +22,18 @@ from app.agent.events import (
 )
 from app.gui.bridge import AgentBridge, ContinueRequest
 from app.gui.dialogs import SettingsDialog
-from app.gui.models import AppInfo, ProviderInfo, SettingsResult
+from app.gui.models import AppInfo, SettingsResult
 from app.gui.theme import apply_theme
 from app.gui.window import ChatWindow
 
 
 class FakeAgent:
-    model = "gemini-test"
+    model = "sovereign-test"
     tool_count = 2
 
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
-        self.provider = "gemini"
+        self.provider = "sovereign"
         self.history: list[str] = []
         self.calls: list[str] = []
         self.started = 0
@@ -56,7 +55,7 @@ class FakeAgent:
         emit(StatusEvent("Thinking (step 1/2)..."))
         await asyncio.sleep(0.02)
         if self.fail:
-            raise RuntimeError("simulated Gemini failure")
+            raise RuntimeError("simulated model failure")
         emit(AssistantEvent("Let me check the files."))
         emit(
             ToolCallEvent(
@@ -103,15 +102,11 @@ class FakeAgent:
     def set_model(self, model: str) -> None:
         self.model = model
 
-    def set_provider(self, provider: str, model: str) -> None:
-        self.provider = provider
-        self.model = model
-
 
 def _info() -> AppInfo:
     return AppInfo(
-        provider="gemini",
-        model="gemini-test",
+        provider="sovereign",
+        model="sovereign-test",
         api_key_configured=True,
         mcp_servers=("filesystem",),
         mcp_config_path="/tmp/servers.json",
@@ -240,7 +235,7 @@ def test_turn_failure_is_shown_inline_without_crashing(
     conversation = win._active_conversation()
     assert conversation is not None
     assert conversation.items[-1].kind == "error"
-    assert "simulated Gemini failure" in conversation.items[-1].text
+    assert "simulated model failure" in conversation.items[-1].text
     assert win._status_pill.text.text() == "Error"
 
 
@@ -392,49 +387,11 @@ def test_header_and_tool_summary_are_useful(qapp: QApplication, window) -> None:
     conversation = win._active_conversation()
     assert conversation is not None
     assert conversation.title == "Check the directory"
-    assert "gemini-test" in win._subtitle_label.text()
+    assert "sovereign-test" in win._subtitle_label.text()
 
 
-def test_settings_dialog_uses_provider_model_choices(qapp: QApplication) -> None:
-    info = replace(
-        _info(),
-        provider="openrouter",
-        model="google/gemini-2.5-flash",
-    )
-    dialog = SettingsDialog(
-        info,
-        model=info.model,
-        mcp_connected=True,
-        mcp_error="",
-        tool_count=0,
-        confirm_tool_calls=True,
-        auto_expand_tools=False,
-        busy=False,
-    )
-    items = [
-        dialog.model_combo.itemText(index)
-        for index in range(dialog.model_combo.count())
-    ]
-
-    assert info.provider_name == "OpenRouter"
-    assert items[0] == "google/gemini-2.5-flash"
-    assert "anthropic/claude-sonnet-4" in items
-    assert "gemini-2.5-pro" not in items
-    assert dialog.provider_combo.currentData() == "openrouter"
-    dialog.deleteLater()
-
-
-def test_settings_provider_selector_switches_the_model_choices(
-    qapp: QApplication,
-) -> None:
-    info = replace(
-        _info(),
-        providers=(
-            ProviderInfo("gemini", "gemini-test", True),
-            ProviderInfo("openrouter", "openrouter-test", True),
-            ProviderInfo("other", "other-model", False),
-        ),
-    )
+def test_settings_dialog_shows_the_provider_and_model(qapp: QApplication) -> None:
+    info = _info()
     dialog = SettingsDialog(
         info,
         model=info.model,
@@ -446,45 +403,27 @@ def test_settings_provider_selector_switches_the_model_choices(
         busy=False,
     )
 
-    # Providers without an API key are not selectable.
-    assert dialog.provider_combo.findData("other") == -1
-    assert dialog.model_combo.currentText() == "gemini-test"
-
-    dialog.provider_combo.setCurrentIndex(
-        dialog.provider_combo.findData("openrouter")
-    )
-    assert dialog.model_combo.currentText() == "openrouter-test"
-    assert "anthropic/claude-sonnet-4" in [
+    assert info.provider_name == "Sovereign EG"
+    assert dialog.model_combo.currentText() == "sovereign-test"
+    assert [
         dialog.model_combo.itemText(index)
         for index in range(dialog.model_combo.count())
-    ]
-
-    dialog._accept()
-    assert dialog.result_settings.provider == "openrouter"
-    assert dialog.result_settings.model == "openrouter-test"
+    ] == ["sovereign-test"]
     dialog.deleteLater()
 
 
-def test_switching_provider_updates_the_agent_and_header(
+def test_settings_dialog_updates_the_model_and_header(
     qapp: QApplication, window, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     win, agent = window
     assert _wait_for(qapp, lambda: agent.started >= 1)
-    win._info = replace(
-        win._info,
-        providers=(
-            ProviderInfo("gemini", "gemini-test", True),
-            ProviderInfo("openrouter", "openrouter-test", True),
-        ),
-    )
 
     class AcceptingDialog:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             self.result_settings = SettingsResult(
-                model="openrouter-test",
+                model="another-model",
                 confirm_tool_calls=win._confirm_enabled,
                 auto_expand_tools=win._auto_expand,
-                provider="openrouter",
             )
 
         def exec(self) -> QDialog.DialogCode:
@@ -493,8 +432,7 @@ def test_switching_provider_updates_the_agent_and_header(
     monkeypatch.setattr("app.gui.window.SettingsDialog", AcceptingDialog)
     win._open_settings()
 
-    assert agent.provider == "openrouter"
-    assert agent.model == "openrouter-test"
-    assert win._provider == "openrouter"
-    assert win._model == "openrouter-test"
-    assert "OpenRouter" in win._subtitle_label.text()
+    assert agent.model == "another-model"
+    assert win._model == "another-model"
+    assert "Sovereign EG" in win._subtitle_label.text()
+    assert "another-model" in win._subtitle_label.text()

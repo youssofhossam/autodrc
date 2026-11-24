@@ -1,20 +1,18 @@
 # autodrc
 
-autodrc is a small desktop chatbot that lets a configurable model provider
-(Google Gemini or OpenRouter) discover and call tools on local MCP servers. The
-UI is built with **PySide6 (Qt 6)** and runs on the desktop as a native
-application — no browser or web frontend.
+- autodrc is a AI Agent for Smart DRC Debugging & Verified Repair.
+- It Conneted to the EDA (layout for now) through klink mcp
+- with **PySide6 (Qt 6)** and runs on the desktop as a native application
 
-The agent loop, provider adapters, and MCP client live in `app/agent`,
-`app/llm`, and `app/mcp_client`. The GUI only talks to the agent through a small
-protocol and never imports a provider SDK or the MCP SDK directly.
+The agent loop, model client, and MCP client live in `app/agent`, `app/llm`,
+and `app/mcp_client`. The GUI only talks to the agent through a small protocol
+and never imports a model SDK or the MCP SDK directly.
 
 ---
 
 ## Installation
 
-Requirements: Python 3.12+, PySide6, and API access to Google Gemini or
-OpenRouter.
+Requirements: Python 3.12+, PySide6, and API access to one of the providors.
 
 ### Clone the repo
 
@@ -37,69 +35,50 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-PySide6 ships prebuilt Qt wheels for Linux, macOS, and Windows. On minimal Linux
-images you may need the usual X11/Wayland client libraries. In particular, Qt
-6.5+ requires `libxcb-cursor0` for the X11 (`xcb`) platform plugin:
+
 
 ```bash
 sudo apt update
 sudo apt install libxcb-cursor0
 ```
 
-### Configure the model provider
+### Configure the model
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` and choose a provider.
-
-**Google Gemini (default):**
+Edit `.env` and fill in the key and model name:
 
 ```env
-LLM_PROVIDER=gemini
-GEMINI_API_KEY=your_real_key
-GEMINI_MODEL=gemini-2.5-flash
+SOVEREIGN_API_KEY=your_key_here
+SOVEREIGN_MODEL=your-model-name
 ```
 
-**OpenRouter:**
-
-```env
-LLM_PROVIDER=openrouter
-OPENROUTER_API_KEY=sk-or-v1-...
-OPENROUTER_MODEL=google/gemini-2.5-flash
-```
-
-OpenRouter exposes many models behind one API. The chosen model must support
-tool calling; models without tool support return an API error that is shown in
-the transcript and log.
+Sovereign EG is served through an OpenAI-compatible endpoint at
+`https://backend.sovereigneg.com/v1`. The model must support tool calling. The
+`SOVEG_API_KEY`, `SOVEG_MODEL`, and `SOVEG_BASE_URL` names are accepted as
+fallbacks.
 
 #### Configuration reference
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `LLM_PROVIDER` | no | `gemini` | `gemini` or `openrouter` |
-| `GEMINI_API_KEY` | when Gemini | — | Google AI Studio API key |
-| `GEMINI_MODEL` | when Gemini | — | Gemini model that supports function calling |
-| `OPENROUTER_API_KEY` | when OpenRouter | — | Key from https://openrouter.ai/keys |
-| `OPENROUTER_MODEL` | when OpenRouter | — | Tool-capable OpenRouter model ID |
-| `OPENROUTER_BASE_URL` | no | `https://openrouter.ai/api/v1` | Override the API endpoint |
-| `OPENROUTER_SITE_URL` | no | — | Sent as the `HTTP-Referer` attribution header |
-| `OPENROUTER_APP_NAME` | no | `autodrc` | Sent as the `X-Title` attribution header |
-| `LLM_SYSTEM_INSTRUCTION` | no | built-in | Override the system instruction (falls back to `GEMINI_SYSTEM_INSTRUCTION`) |
+| `SOVEREIGN_API_KEY` | yes | — | Key for https://backend.sovereigneg.com (falls back to `SOVEG_API_KEY`) |
+| `SOVEREIGN_MODEL` | yes | — | Tool-capable Sovereign EG model name (falls back to `SOVEG_MODEL`) |
+| `SOVEREIGN_BASE_URL` | no | `https://backend.sovereigneg.com/v1` | Override the API endpoint (falls back to `SOVEG_BASE_URL`) |
+| `LLM_SYSTEM_INSTRUCTION` | no | built-in | Override the system instruction |
 | `AGENTS_MD_PATH` | no | `AGENTS.md` | Project instructions appended to the system instruction and re-read on every turn; relative paths resolve against the repo root. `none` disables it |
-| `LLM_TEMPERATURE` | no | SDK default | 0.0–2.0; falls back to `GEMINI_TEMPERATURE` / `OPENROUTER_TEMPERATURE` |
+| `LLM_TEMPERATURE` | no | SDK default | 0.0–2.0; falls back to `SOVEREIGN_TEMPERATURE` |
 | `MAX_TOOL_ITERATIONS` | no | `1000` | Model requests per turn before the GUI asks to continue |
 | `MAX_TOOL_RESULT_CHARS` | no | `20000` | Truncate huge MCP results sent to the model |
 | `MCP_CONFIRM_TOOL_CALLS` | no | `true` | Initial state of the confirmation checkbox |
 | `MCP_CONFIG_PATH` | no | `mcp_servers.json` | Server configuration file |
 | `LOG_LEVEL` | no | `INFO` | Python logging level |
 
-The provider and model can also be changed for the current session from
-**Settings → Assistant**. Only providers with an API key configured are offered,
-and the conversation continues across a switch. `LLM_PROVIDER` still chooses the
-provider at startup; the environment file remains the source of truth on the
-next launch.
+The model can also be changed for the current session from
+**Settings → Assistant**. The provider is fixed to Sovereign EG; the
+environment file remains the source of truth on the next launch.
 
 ### Configure the MCP server
 
@@ -223,10 +202,11 @@ exception and traceback.
 │   │   ├── controller.py       # manual agentic loop
 │   │   └── events.py           # GUI-facing event dataclasses
 │   ├── llm/
-│   │   ├── factory.py          # selects the configured provider
-│   │   ├── gemini.py           # native Gemini adapter
-│   │   ├── openrouter.py       # OpenRouter (OpenAI-compatible) adapter
-│   │   └── schema.py           # provider-neutral tool specs + Gemini schema
+│   │   ├── factory.py          # builds the Sovereign EG client
+│   │   ├── messages.py         # provider-neutral conversation types
+│   │   ├── openai_compat.py    # shared OpenAI-compatible client + translation
+│   │   ├── sovereign.py        # Sovereign EG endpoint adapter
+│   │   └── schema.py           # provider-neutral tool specs
 │   ├── mcp_client/
 │   │   └── client.py           # STDIO connection, discovery, tool calls
 │   └── gui/
@@ -269,13 +249,13 @@ flowchart LR
     subgraph Worker["Background thread — asyncio event loop"]
         Bridge["AgentBridge<br/>Qt signals"]
         Agent["AgentController<br/>manual agentic loop"]
-        LLM["Provider client<br/>Gemini or OpenRouter"]
+        LLM["Sovereign EG client<br/>OpenAI-compatible"]
         MCP["MCPClient<br/>tool registry"]
         Conn["_ServerConnection<br/>owner task"]
     end
 
     subgraph External["Outside the app"]
-        Gemini["Gemini or OpenRouter API"]
+        API["Sovereign EG API"]
         Server["klink.mcp<br/>STDIO subprocess"]
         KLayout["KLayout / klink<br/>127.0.0.1:8765"]
     end
@@ -283,8 +263,8 @@ flowchart LR
     Composer -->|send_message| Bridge
     Bridge -->|submit coroutine| Agent
     Agent -->|history + declarations| LLM
-    LLM -->|HTTPS| Gemini
-    Gemini -->|text / function_call| LLM
+    LLM -->|HTTPS| API
+    API -->|text / function_call| LLM
     Agent -->|call discovered tool| MCP
     MCP --> Conn
     Conn -->|JSON-RPC over stdin/stdout| Server
@@ -299,7 +279,7 @@ snapshot/model helpers. Tool activity arrives as `AgentEvent` objects, which
 `AgentBridge` forwards to the Qt main thread as signals. The worker thread owns
 the asyncio loop; no blocking call runs on the GUI thread.
 
-The MCP layer has **no provider imports**. The Gemini layer has **no MCP SDK
+The MCP layer has **no model imports**. The LLM layer has **no MCP SDK
 imports**. The agent is the only place that understands both sides.
 
 ### The agentic loop
@@ -335,20 +315,26 @@ consistent snapshot. A missing file is not an error: the assistant falls back to
 the built-in instruction. Use `AGENTS_MD_PATH` to point elsewhere, or set it to
 `none` to disable loading.
 
-### Model providers
+### Model provider
 
-The controller keeps history in Gemini `types.Content` form as the internal
-conversation representation. The native Gemini client sends it directly. The
-OpenRouter client translates it to and from OpenAI chat-completions messages on
-every request, including tool calls and tool results. MCP JSON Schema is passed
-to OpenRouter unchanged; only Gemini needs the schema converter.
+The agent keeps history as plain dataclasses from `app/llm/messages.py`
+(`Content`, `Part`, `FunctionCall`, `FunctionResponse`), so the loop never
+depends on a model SDK. `app/llm/openai_compat.py` translates that history to
+and from OpenAI chat-completions messages on every request, including tool
+calls and tool results. MCP JSON Schema is passed to the endpoint unchanged;
+`schema.py` only sanitizes and de-duplicates function names and carries the
+tool specs.
+
+`app/llm/sovereign.py` is the thin adapter for the Sovereign EG endpoint. It
+sets the display name and the environment-variable names and inherits all
+request/response handling from the shared base.
 
 ### Streaming
 
-Both adapters currently use non-streaming requests. The GUI therefore does
+The client currently uses non-streaming requests. The GUI therefore does
 not fake token-by-token output: it shows an animated status pill, live tool
 cards, and a disabled composer while a turn is in progress. If streaming is
-added to the backends later, the event/bridge layer can forward chunks without
+added to the endpoint later, the event/bridge layer can forward chunks without
 changing the agent or GUI structure.
 
 ---
@@ -359,9 +345,9 @@ changing the agent or GUI structure.
 uv run pytest -q
 ```
 
-The suite covers the agent loop, Gemini/OpenRouter and MCP mocking, schema
-conversion, GUI flows (offscreen Qt), Markdown rendering and escaping, history
-snapshots, and model changes. Run it with no display available; Qt uses
+The suite covers the agent loop, the Sovereign EG client and MCP mocking,
+tool-spec building, GUI flows (offscreen Qt), Markdown rendering and escaping,
+history snapshots, and model changes. Run it with no display available; Qt uses
 `QT_QPA_PLATFORM=offscreen`.
 
 Useful checks:
@@ -397,20 +383,20 @@ PY
 
 ## Troubleshooting
 
-**`GEMINI_API_KEY is not set` / `OPENROUTER_API_KEY is not set`**
-Copy `.env.example` to `.env` and fill in the key for the provider selected by
-`LLM_PROVIDER`. Environment variables set in the shell take precedence over
-`.env`.
+**`SOVEREIGN_API_KEY is not set` / `SOVEREIGN_MODEL is not set`**
+Copy `.env.example` to `.env` and fill in both values. Environment variables
+set in the shell take precedence over `.env`.
 
-**The provider returns 400/401/403**
+**The endpoint returns 400/401/403**
 Check the key and the model name. The model must support function calling.
-With OpenRouter, a 404 usually means the model has no endpoint that supports
-tool use. Error text is redacted, but the provider's message is preserved.
+Error text is redacted, but the endpoint's message is preserved.
 
-**OpenRouter returns 402 or 429**
-402 means the account has insufficient credits. 429 means a rate limit was hit;
-free models are limited aggressively. Wait, add credits, or choose another
-model.
+**The endpoint returns 404**
+The configured model name is not served by Sovereign EG. Check
+`SOVEREIGN_MODEL` against the model list for the endpoint.
+
+**The endpoint returns 429**
+A rate limit was hit. Wait and retry, or choose another model.
 
 **`Could not start the Qt GUI: no display was detected`**
 Run the app in a desktop session, or set `QT_QPA_PLATFORM` (for example
@@ -451,10 +437,9 @@ Open the log file from Settings or the path above; the full traceback is there.
 ## Limitations
 
 - STDIO transport only.
-- Non-streaming responses from both providers.
+- Non-streaming responses.
 - In-memory conversations; no persistence across launches.
 - Tools only; MCP prompts/resources are not exposed.
-- The JSON Schema converter supports common keywords, not the entire standard.
 - Very large tool sets consume context (the klink server can expose ~196 tools).
 - KLayout-dependent tools require a running KLayout/klink session.
 - Tool confirmation pauses the agent until the user answers.

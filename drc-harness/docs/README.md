@@ -1,10 +1,9 @@
 # autodrc
 
 autodrc is a small desktop chatbot that shows how an LLM can **choose and call
-tools on a local MCP server**. It uses PySide6 (Qt 6), native Google Gemini
-function calling or OpenRouter's OpenAI-compatible API, and the official MCP
-Python SDK. There is no agent framework: the loop is implemented directly in
-`app/agent/controller.py`.
+tools on a local MCP server**. It uses PySide6 (Qt 6), an OpenAI-compatible
+endpoint (Sovereign EG), and the official MCP Python SDK. There is no agent
+framework: the loop is implemented directly in `app/agent/controller.py`.
 
 The configured MCP server is the existing local `klink.mcp` server. Its tools
 are discovered at runtime; no tool names or schemas are hardcoded in the
@@ -19,8 +18,8 @@ application.
   highlighted code blocks.
 - An agentic loop: the model can request one or many tools, receive their
   results, and continue until it produces a final answer.
-- Selectable model provider: native Google Gemini or OpenRouter (one endpoint
-  for many models).
+- The model can be changed per session; the endpoint is OpenAI-compatible
+  (Sovereign EG).
 - Live MCP tool discovery over STDIO.
 - Collapsible tool activity cards showing server, tool, arguments, state
   (pending/running/completed/failed), and results.
@@ -30,8 +29,7 @@ application.
   reaches Qt as signals.
 - Friendly inline error cards plus a rotating technical log file.
 - Clean shutdown of the MCP server process and the model client.
-- Unit tests with mocked Gemini/OpenRouter/MCP responses and offscreen Qt GUI
-  tests.
+- Unit tests with mocked Sovereign EG/MCP responses and offscreen Qt GUI tests.
 
 ---
 
@@ -50,13 +48,13 @@ flowchart LR
     subgraph Worker["Background thread — asyncio event loop"]
         Bridge["AgentBridge<br/>Qt signals"]
         Agent["AgentController<br/>manual agentic loop"]
-        LLM["Provider client<br/>Gemini or OpenRouter"]
+        LLM["Sovereign EG client<br/>OpenAI-compatible"]
         MCP["MCPClient<br/>tool registry"]
         Conn["_ServerConnection<br/>owner task"]
     end
 
     subgraph External["Outside the app"]
-        Gemini["Gemini or OpenRouter API"]
+        API["Sovereign EG API"]
         Server["klink.mcp<br/>STDIO subprocess"]
         KLayout["KLayout / klink<br/>127.0.0.1:8765"]
     end
@@ -64,8 +62,8 @@ flowchart LR
     Input -->|submit coroutine| Bridge
     Bridge -->|submit coroutine| Agent
     Agent -->|history + declarations| LLM
-    LLM -->|HTTPS| Gemini
-    Gemini -->|text / function_call| LLM
+    LLM -->|HTTPS| API
+    API -->|text / function_call| LLM
     Agent -->|call discovered tool| MCP
     MCP --> Conn
     Conn -->|JSON-RPC over stdin/stdout| Server
@@ -75,14 +73,14 @@ flowchart LR
     Status --- Worker
 ```
 
-The GUI never calls a model provider or MCP directly. It only talks to the agent
-through `start()`, `send_message()`, `clear()`, `shutdown()`, plus small helpers
-to snapshot/restore history and change the model. Tool activity arrives as
-`AgentEvent` objects. `AgentBridge` runs on the GUI thread, submits coroutines to
-the worker loop, and re-emits worker results as Qt signals, so no Qt widget is
-touched from a non-GUI thread. This keeps the GUI replaceable.
+The GUI never calls a model endpoint or MCP directly. It only talks to the
+agent through `start()`, `send_message()`, `clear()`, `shutdown()`, plus small
+helpers to snapshot/restore history and change the model. Tool activity arrives
+as `AgentEvent` objects. `AgentBridge` runs on the GUI thread, submits
+coroutines to the worker loop, and re-emits worker results as Qt signals, so no
+Qt widget is touched from a non-GUI thread. This keeps the GUI replaceable.
 
-The MCP layer has **no provider imports**. The Gemini layer has **no MCP SDK
+The MCP layer has **no model imports**. The LLM layer has **no MCP SDK
 imports**. The agent is the only place that understands both sides.
 
 ---
@@ -99,10 +97,11 @@ imports**. The agent is the only place that understands both sides.
 │   │   ├── controller.py       # the manual agentic loop
 │   │   └── events.py           # GUI-facing event dataclasses
 │   ├── llm/
-│   │   ├── factory.py          # selects the configured provider
-│   │   ├── gemini.py           # native Gemini adapter
-│   │   ├── openrouter.py       # OpenRouter (OpenAI-compatible) adapter
-│   │   └── schema.py           # provider-neutral specs + Gemini schema
+│   │   ├── factory.py          # builds the Sovereign EG client
+│   │   ├── messages.py         # provider-neutral conversation types
+│   │   ├── openai_compat.py    # shared OpenAI-compatible client + translation
+│   │   ├── sovereign.py        # Sovereign EG endpoint adapter
+│   │   └── schema.py           # provider-neutral tool specs
 │   ├── mcp_client/
 │   │   └── client.py           # STDIO connection, discovery, tool calls
 │   └── gui/
@@ -199,42 +198,34 @@ the error is reported.
 
 ## How function calling works
 
-The controller keeps conversation history in Gemini `types.Content` form. With
-`LLM_PROVIDER=gemini` that history is sent natively:
+The controller keeps conversation history as provider-neutral dataclasses from
+`app/llm/messages.py`: a `Content` with a role and a list of `Part`s, where each
+part carries text, a `FunctionCall`, or a `FunctionResponse`.
+`OpenAICompatClient` translates that history on every request:
 
-1. MCP tools are converted into `types.FunctionDeclaration` objects.
-2. They are sent as `types.Tool(function_declarations=[...])` with the
-   conversation.
-3. Gemini returns a model turn containing `types.Part(function_call=...)`
-   parts instead of (or alongside) text.
-4. The app executes the calls through MCP.
-5. The app appends the **entire model turn unchanged**, then appends a
-   user-role turn containing a `types.Part(function_response=...)` for every
-   call.
-6. Gemini receives the updated conversation and either requests more tools or
-   returns the final text.
+1. MCP tools become function definitions with their original JSON Schema.
+2. User text becomes an OpenAI `user` message.
+3. A model turn becomes an `assistant` message with `tool_calls`.
+4. Function responses become `tool` messages keyed by `tool_call_id`.
+5. The endpoint returns text and/or function calls; the client converts them
+   back into a `Content` turn for the controller.
+6. The controller appends the model turn unchanged, executes the calls through
+   MCP, and appends one user-role turn with every function response.
 
-With `LLM_PROVIDER=openrouter`, `OpenRouterClient` translates that same history
-on every request:
+Technical details that matter:
 
-- user text becomes an OpenAI `user` message;
-- a model turn becomes an `assistant` message with `tool_calls`;
-- function responses become `tool` messages keyed by `tool_call_id`;
-- MCP JSON Schema is sent unchanged as each tool's `parameters`;
-- the OpenAI completion is wrapped back into a `types.GenerateContentResponse`
-  so the controller loop is identical for both providers.
-
-Two details matter for the native Gemini path:
-
-- `AutomaticFunctionCallingConfig(disable=True)` is set. The SDK must not run
-  anything implicitly; execution is visible in this codebase.
-- The model turn is stored verbatim. That preserves function-call IDs and
-  thought signatures that newer Gemini models expect to see echoed back.
+- The model turn is stored verbatim. That preserves tool-call IDs, which the
+  endpoint expects to see echoed back with the results.
+- Tool-call IDs are preserved when the endpoint supplies them. If an endpoint
+  omits one, the client generates a stable synthetic ID so results still pair
+  with their calls.
+- Every request, tool choice, and result is visible in this codebase; nothing
+  runs implicitly inside an SDK.
 
 Function responses use:
 
 ```python
-types.FunctionResponse(
+FunctionResponse(
     name="klink_find_tools",          # the name the model used
     response={"result": "..."},        # or {"error": "..."}
 )
@@ -253,7 +244,7 @@ The loop is in `AgentController.send_message()` and has a soft iteration limit
 
 ```text
 append the user message to history
-discover MCP tools and build provider tool declarations
+discover MCP tools and build provider-neutral tool specs
 
 repeat up to MAX_TOOL_ITERATIONS times:
     ask the model with the full history + declarations
@@ -282,7 +273,7 @@ model returned them. Sequential execution is intentional: tools may have
 side effects or depend on each other, and the MCP server processes requests on
 one connection.
 
-Conversation history is a list of `types.Content`. It spans user turns across
+Conversation history is a list of `Content` turns. It spans user turns across
 multiple `send_message()` calls, so the assistant remembers earlier messages
 and earlier tool results.
 
@@ -304,10 +295,16 @@ different file, or to `none` to disable loading.
 
 ---
 
-## Schema conversion
+## Tool specs and validation
 
-MCP servers describe arguments with JSON Schema. Gemini uses a smaller
-`types.Schema` message. `app/llm/schema.py` performs the mapping explicitly.
+MCP servers describe arguments with JSON Schema. The Sovereign EG endpoint
+accepts that schema unchanged, so `app/llm/schema.py` does **no schema
+conversion**. It only:
+
+- sanitizes function names to what the function-calling API accepts;
+- makes colliding names unique deterministically;
+- prefixes each description with the MCP server name;
+- keeps a map from the API-facing name back to the original MCP tool.
 
 Example MCP schema:
 
@@ -323,41 +320,11 @@ Example MCP schema:
 }
 ```
 
-Becomes, conceptually:
+is sent to the endpoint as-is under the tool's `parameters`.
 
-```python
-types.Schema(
-    type=types.Type.OBJECT,
-    properties={
-        "layer": types.Schema(type=types.Type.STRING),
-        "count": types.Schema(type=types.Type.INTEGER, minimum=1, maximum=10),
-    },
-    required=["layer"],
-)
-```
-
-Handled conversions include:
-
-- JSON types: string, number, integer, boolean, array, object.
-- Nested objects, arrays, and `required`.
-- `additionalProperties` is kept in the source schema for validation but is
-  omitted from the Gemini declaration: Gemini's REST API rejects that field
-  even though the Python `Schema` model exposes it.
-- Arrays without `items` (common in the klink schemas) receive a permissive
-  union item schema. Gemini requires `items`, while JSON Schema does not.
-- `minimum`/`maximum`, string length, item/property counts, and `pattern`.
-- String enums. Numeric enums are described in text because Gemini's `enum`
-  field only accepts strings.
-- Nullable types: `{"type": ["string", "null"]}` or `anyOf` with `null`
-  becomes `nullable=True`.
-- `$ref`/`$defs`/`allOf` are resolved locally. Recursive schemas are cut off
-  with a clear description rather than recursing forever.
-- Unions become Gemini `any_of`.
-
-Gemini function names have their own rules. MCP names such as
-`klink.find_tools` are sanitized to `klink_find_tools`, and a bidirectional map
-lets the agent execute the original MCP tool. If two servers expose colliding
-names, the function name is made unique deterministically.
+Names such as `klink.find_tools` are sanitized to `klink_find_tools`, and the
+bidirectional map lets the agent execute the original MCP tool. If two servers
+expose colliding names, the second becomes unique deterministically.
 
 The raw JSON Schema from the server is still used for **validation** before
 execution, so sanitization never weakens argument checks.
@@ -381,8 +348,8 @@ The rest of the app does not need to change.
 ## Security notes
 
 - **Credentials stay in the environment.** `.env` is gitignored. The GUI and
-  logs never print the key. Gemini and OpenRouter API error text is redacted
-  before it reaches the user.
+  logs never print the key. API error text is redacted before it reaches the
+  user.
 - **Only discovered tools can run.** The model's requested name is resolved
   through the `ToolSet` built from the current MCP discovery results. An
   invented name is rejected and returned to the model as an error.
@@ -391,8 +358,8 @@ The rest of the app does not need to change.
 - **No arbitrary code or shell execution.** There is no `eval`, `exec`, or
   shell invocation of model output. The only subprocess is the MCP server
   command from your local configuration.
-- **No implicit SDK function calling.** It is explicitly disabled; every tool
-  call goes through the code in `AgentController`.
+- **No implicit SDK function calling.** Every tool call is parsed and executed
+  explicitly by `AgentController`.
 - **Confirmation is on by default**, because MCP tool semantics are external
   and unknown. This treats every tool as potentially sensitive. You can turn it
   off per session with the checkbox or set `MCP_CONFIRM_TOOL_CALLS=false`.
@@ -421,7 +388,7 @@ The suite covers:
 | Single tool invocation | `test_single_tool_invocation` |
 | Sequential tool invocations | `test_multiple_sequential_tool_invocations` |
 | Multiple calls in one response | `test_multiple_function_calls_in_one_response` |
-| Tool execution failure | `test_tool_execution_failure_is_returned_to_gemini` |
+| Tool execution failure | `test_tool_execution_failure_is_returned_to_the_model` |
 | Unavailable MCP server | `test_unavailable_server_raises_connection_error`, `test_unavailable_mcp_server_fails_cleanly` |
 | Iteration limit | `test_iteration_limit_is_enforced` |
 | Context across messages | `test_conversation_context_preserved_across_messages` |
@@ -430,15 +397,15 @@ The suite covers:
 | GUI turn + tool activity | `test_window_connects_and_runs_a_turn_with_tool_activity` |
 | GUI conversation switching | `test_new_chat_and_restore_preserve_transcript` |
 | GUI error handling | `test_turn_failure_is_shown_inline_without_crashing` |
-| Schema conversion | `tests/test_schema_conversion.py` |
+| Tool specs and name sanitization | `tests/test_tool_specs.py` |
 | `AGENTS.md` re-read every turn | `tests/test_instructions.py`, `test_project_instructions_are_reread_for_every_turn` |
-| OpenRouter translation and errors | `tests/test_openrouter_client.py` |
-| Provider configuration | `tests/test_config.py` |
+| Sovereign EG translation and errors | `tests/test_sovereign_client.py` |
+| Configuration | `tests/test_config.py` |
 | Markdown rendering and escaping | `tests/test_markdown.py` |
 | Unknown/invalid/malformed calls | agent tests |
 | Confirmation denial | `test_user_can_deny_a_tool_call` |
 
-MCP and model providers are mocked in the agent/client tests. GUI tests use a
+MCP and the model client are mocked in the agent/client tests. GUI tests use a
 fake agent with offscreen Qt, so they run without a display. No dummy MCP server
 is created for the test suite.
 
@@ -468,26 +435,23 @@ This was verified locally. Tool counts depend on server state: 68 tools were
 discovered while KLayout was unavailable, and 196 tools once a klink-enabled
 KLayout session was running. A read-only discovery tool executed successfully.
 
-A live Gemini test was also run: Gemini received the discovered declarations,
-selected `klink.find_tools`, the agent validated and executed it through MCP,
-returned the result, and Gemini produced a final answer. The API exposed two
-schema details that unit mocks cannot catch (the rejected
-`additionalProperties` field and the required `items` for arrays); both are
-handled by the converter and covered by regression tests.
+The same live check exercises the model client end to end when
+`SOVEREIGN_API_KEY` and `SOVEREIGN_MODEL` are set: the endpoint receives the
+discovered declarations, chooses a tool, the agent validates and executes it
+through MCP, and the endpoint produces a final answer.
 
 ---
 
 ## Troubleshooting
 
-**`GEMINI_API_KEY is not set` / `OPENROUTER_API_KEY is not set`**  
-Copy `.env.example` to `.env` and fill in the key for the provider selected by
-`LLM_PROVIDER`. Environment variables set in the shell take precedence over
-`.env`.
+**`SOVEREIGN_API_KEY is not set` / `SOVEREIGN_MODEL is not set`**  
+Copy `.env.example` to `.env` and fill in both values. Environment variables
+set in the shell take precedence over `.env`.
 
-**The provider returns 400/401/403**  
+**The endpoint returns 400/401/403**  
 Check the key and the model name. The model must support function calling.
-Error text is redacted, but the provider's message is preserved. With
-OpenRouter, 402 means insufficient credits and 429 means a rate limit.
+Error text is redacted, but the endpoint's message is preserved. A 404 means
+the configured model is not served by the endpoint; 429 means a rate limit.
 
 **`MCP configuration file not found`**  
 Set `MCP_CONFIG_PATH` to the correct file, or run from the project directory so
@@ -517,13 +481,13 @@ sudo apt install libxcb-cursor0
 Alternatively, run under Wayland with `QT_QPA_PLATFORM=wayland`.
 
 **A tool keeps being called until the iteration limit**  
-Inspect the tool result in the transcript. Gemini may be retrying because the
-server returned an error. When the step budget runs out the GUI asks whether to
-continue; stop there instead of raising `MAX_TOOL_ITERATIONS`, because the limit
-is a safety net.
+Inspect the tool result in the transcript. The model may be retrying because
+the server returned an error. When the step budget runs out the GUI asks
+whether to continue; stop there instead of raising `MAX_TOOL_ITERATIONS`,
+because the limit is a safety net.
 
 **The tool result is cut off**  
-`MAX_TOOL_RESULT_CHARS` controls what is sent to Gemini. The GUI independently
+`MAX_TOOL_RESULT_CHARS` controls what is sent to the model. The GUI independently
 caps display at 8,000 characters per result.
 
 ---
@@ -532,18 +496,21 @@ caps display at 8,000 characters per result.
 
 - **No agent framework.** The loop, history, function-call parsing, and
   function-response formatting are all visible in one file.
-- **Explicit schema conversion.** MCP and Gemini do not use identical schema
-  formats; the translation is deliberate and tested rather than magical.
-  OpenRouter accepts MCP JSON Schema directly, so it skips that converter.
-- **Provider boundary.** The MCP client returns `MCPTool` and `ToolResult`
-  dataclasses. Provider clients map those to declarations and API calls.
+- **Direct schema use.** MCP JSON Schema is sent to the endpoint unchanged.
+  The only transformation is function-name sanitization and de-duplication,
+  which is deliberate and tested.
+- **Provider-neutral history.** Conversation turns are plain dataclasses; only
+  the client knows the wire format.
+- **Model boundary.** The MCP client returns `MCPTool` and `ToolResult`
+  dataclasses. The model client maps those to function definitions and API
+  calls.
 - **GUI boundary.** The GUI knows only the `ChatAgent` protocol and event
-  dataclasses. It does not import `google-genai` or the MCP SDK.
+  dataclasses. It does not import `openai` or the MCP SDK.
 - **Thread boundary.** Qt widgets live on the main thread. `AgentBridge` submits
   coroutines to the asyncio worker and re-emits results as Qt signals; widget
   updates never happen from the worker thread.
-- **No hidden execution.** `AutomaticFunctionCallingConfig(disable=True)` and
-  the explicit tool registry make the agentic loop auditable.
+- **No hidden execution.** Explicit tool definitions and the explicit tool
+  registry make the agentic loop auditable.
 
 ### Known limitations
 
@@ -551,7 +518,6 @@ caps display at 8,000 characters per result.
 - Non-streaming responses; the UI shows progress but not token-by-token text.
 - In-memory conversations with no persistence across launches.
 - Tools only; MCP prompts/resources are not exposed.
-- The JSON Schema converter supports common keywords, not the entire standard.
 - Very large tool sets consume context. The server exposes 196 tools when
   KLayout is connected, producing roughly 200 KB of declarations. This works
   with current models, but it is a real token/request-size cost.

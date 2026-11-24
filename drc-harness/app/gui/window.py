@@ -737,29 +737,9 @@ class ChatWindow(QMainWindow):
     # ------------------------------------------------------------ settings
 
     def _current_app_info(self) -> AppInfo:
-        """AppInfo updated with the session's live provider and model."""
+        """AppInfo updated with the session's live model."""
 
-        options = tuple(
-            replace(option, model=self._model)
-            if option.provider == self._provider
-            else option
-            for option in self._info.provider_options
-        )
-        active = next(
-            (option for option in options if option.provider == self._provider),
-            None,
-        )
-        return replace(
-            self._info,
-            provider=self._provider,
-            model=self._model,
-            api_key_configured=(
-                active.api_key_configured
-                if active is not None
-                else self._info.api_key_configured
-            ),
-            providers=options,
-        )
+        return replace(self._info, model=self._model)
 
     def _open_settings(self) -> None:
         info = self._current_app_info()
@@ -777,26 +757,8 @@ class ChatWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         result = dialog.result_settings
-        provider = result.provider or self._provider
 
-        if provider != self._provider:
-            try:
-                self._agent.set_provider(provider, result.model)
-            except Exception as exc:  # noqa: BLE001 - show the backend error
-                QMessageBox.warning(
-                    self,
-                    "Could not change provider",
-                    f"The provider was not changed:\n\n{exc}",
-                )
-            else:
-                self._provider = provider
-                self._model = result.model
-                self._info = self._current_app_info()
-                self._update_header()
-                self._set_status(
-                    f"Ready · {provider_display_name(provider)}", "idle"
-                )
-        elif result.model != self._model:
+        if result.model != self._model:
             try:
                 self._agent.set_model(result.model)
             except Exception as exc:  # noqa: BLE001 - show the backend error
@@ -809,7 +771,7 @@ class ChatWindow(QMainWindow):
                 self._model = result.model
                 self._info = self._current_app_info()
                 self._update_header()
-                self._set_status("Ready", "idle")
+                self._set_status(f"Ready · {self._model}", "idle")
 
         self._confirm_enabled = result.confirm_tool_calls
         self._bridge.set_confirmation_enabled(self._confirm_enabled)

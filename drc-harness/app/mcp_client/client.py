@@ -1,6 +1,6 @@
 """Connection and tool-access layer for local MCP servers.
 
-This module deliberately has no dependency on Google Gemini (or any other LLM).
+This module deliberately has no dependency on any LLM provider.
 It only knows the MCP protocol and returns plain Python data structures.
 """
 

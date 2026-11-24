@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 import jsonschema
-from google.genai import types
 
 from app.agent.events import (
     AgentEvent,
@@ -18,6 +18,7 @@ from app.agent.events import (
     ToolCallEvent,
     ToolResultEvent,
 )
+from app.llm.messages import Content, FunctionCall, FunctionResponse, Part
 from app.llm.schema import ToolSet
 from app.mcp_client.client import MCPTool, ToolResult
 
@@ -42,15 +43,12 @@ class LLMClient(Protocol):
 
     async def generate(
         self,
-        contents: Sequence[types.Content],
+        contents: Sequence[Content],
         tool_set: ToolSet,
         system_instruction: str | None = None,
-    ) -> types.GenerateContentResponse: ...
+    ) -> Content: ...
 
     async def aclose(self) -> None: ...
-
-
-LLMFactory = Callable[[str, str], LLMClient]
 
 
 class ToolProvider(Protocol):
@@ -76,7 +74,6 @@ class AgentController:
         max_iterations: int = 1000,
         max_tool_result_chars: int = 20_000,
         confirm_tool: ConfirmationCallback | None = None,
-        llm_factory: LLMFactory | None = None,
         system_instruction: SystemInstructionProvider | None = None,
     ) -> None:
         if max_iterations < 1:
@@ -84,22 +81,20 @@ class AgentController:
         if max_tool_result_chars < 100:
             raise ValueError("max_tool_result_chars must be at least 100.")
         self._llm = llm
-        self._llm_factory = llm_factory
-        self._retired_llms: list[LLMClient] = []
         self._mcp = mcp
         self._max_iterations = max_iterations
         self._max_tool_result_chars = max_tool_result_chars
         self._confirm_tool = confirm_tool
         self._system_instruction = system_instruction
         self._continue_turn: ContinueCallback | None = None
-        self._contents: list[types.Content] = []
+        self._contents: list[Content] = []
         self._request_lock = asyncio.Lock()
         self._start_lock = asyncio.Lock()
         self._started = False
         self._tool_count = 0
 
     @property
-    def history(self) -> tuple[types.Content, ...]:
+    def history(self) -> tuple[Content, ...]:
         """Read-only view of the complete conversation, including tool turns."""
 
         return tuple(self._contents)
@@ -127,63 +122,32 @@ class AgentController:
             raise AgentError("This client does not support changing models.")
         setter(name)
 
-    def set_provider(self, provider: str, model: str) -> None:
-        """Replace the LLM client so later turns use another provider.
-
-        The conversation history is provider-neutral, so the current chat
-        continues across the switch. The previous client is closed on the
-        worker thread before the next request.
-        """
-
-        name = model.strip()
-        if not name:
-            raise AgentError("The model name cannot be empty.")
-        if self._request_lock.locked():
-            raise AgentError(
-                "Cannot change the provider while a request is running."
-            )
-        if self._llm_factory is None:
-            raise AgentError("This client does not support changing providers.")
-
-        new_llm = self._llm_factory(provider.strip().lower(), name)
-        self._retired_llms.append(self._llm)
-        self._llm = new_llm
-
-    async def _close_retired_llms(self) -> None:
-        while self._retired_llms:
-            client = self._retired_llms.pop()
-            try:
-                await client.aclose()
-            except Exception:  # cleanup must not fail a turn
-                logger.warning("Could not close a retired LLM client.", exc_info=True)
-
-    def snapshot_history(self) -> tuple[types.Content, ...]:
+    def snapshot_history(self) -> tuple[Content, ...]:
         """Return a deep copy of the history that can be restored later.
 
         The GUI keeps one snapshot per conversation. Snapshots are opaque to the
         GUI; only the agent knows how to restore them.
         """
 
-        return tuple(content.model_copy(deep=True) for content in self._contents)
+        return tuple(copy.deepcopy(content) for content in self._contents)
 
-    def restore_history(self, contents: Sequence[types.Content] | None) -> None:
+    def restore_history(self, contents: Sequence[Content] | None) -> None:
         """Replace the conversation history with a previous snapshot."""
 
         if self._request_lock.locked():
             raise AgentError(
                 "Cannot switch conversations while a request is running."
             )
-        restored: list[types.Content] = []
+        restored: list[Content] = []
         for content in contents or ():
-            if not isinstance(content, types.Content):
+            if not isinstance(content, Content):
                 raise AgentError("The conversation snapshot is invalid.")
-            restored.append(content.model_copy(deep=True))
+            restored.append(copy.deepcopy(content))
         self._contents = restored
 
     async def start(self) -> None:
         """Connect to the MCP servers and keep them alive."""
 
-        await self._close_retired_llms()
         if self._started and self._mcp_is_connected():
             return
         async with self._start_lock:
@@ -224,7 +188,6 @@ class AgentController:
                     self._started = False
             finally:
                 await self._llm.aclose()
-                await self._close_retired_llms()
 
     def clear(self) -> None:
         """Forget the conversation. The GUI only calls this while idle."""
@@ -257,7 +220,7 @@ class AgentController:
         async with self._request_lock:
             await self.start()
 
-            user_content = types.Content(role="user", parts=[types.Part(text=text)])
+            user_content = Content(role="user", parts=[Part(text=text)])
             self._contents.append(user_content)
             try:
                 return await self._run_turn(emit)
@@ -265,20 +228,20 @@ class AgentController:
                 self._settle_interrupted_turn(user_content)
                 raise
             except BaseException:
-                # If the turn failed before Gemini produced anything, do not
+                # If the turn failed before the model produced anything, do not
                 # leave a dangling user message in the history.
                 if self._contents and self._contents[-1] is user_content:
                     self._contents.pop()
                 raise
 
-    def _settle_interrupted_turn(self, user_content: types.Content) -> None:
+    def _settle_interrupted_turn(self, user_content: Content) -> None:
         """Keep the history valid after the user interrupts a turn.
 
         Stopping can land in the middle of a tool round, which would leave a
-        model content whose function calls never got a response. Gemini rejects
-        such a history, so every unanswered call is closed off with an error
-        response. A turn interrupted before the model replied at all leaves no
-        trace, mirroring the failure path above.
+        model content whose function calls never got a response. Every
+        unanswered call is closed off with an error response. A turn
+        interrupted before the model replied at all leaves no trace, mirroring
+        the failure path above.
         """
 
         if self._contents and self._contents[-1] is user_content:
@@ -295,7 +258,7 @@ class AgentController:
         if not calls:
             return
         self._contents.append(
-            types.Content(
+            Content(
                 role="user",
                 parts=[
                     _function_response(
@@ -327,10 +290,9 @@ class AgentController:
                 response = await self._llm.generate(
                     self._contents, tool_set, system_instruction
                 )
-                content = self._extract_content(response)
-                self._contents.append(content)
+                self._contents.append(response)
 
-                calls, text_parts = _parts_from_content(content)
+                calls, text_parts = _parts_from_content(response)
                 if text_parts:
                     emit(AssistantEvent("\n".join(text_parts)))
 
@@ -342,18 +304,16 @@ class AgentController:
                         )
                     return final_text
 
-                function_responses: list[types.Part] = []
+                function_responses: list[Part] = []
                 for call in calls:
                     function_responses.append(
                         await self._handle_function_call(call, tool_set, emit)
                     )
 
-                # Function responses go back as a user-role turn, matching
-                # Gemini's expected conversation format. The model turn above
-                # was appended verbatim, preserving function calls and thought
-                # signatures.
+                # Function responses go back as a user-role turn. The model
+                # turn above was appended verbatim, preserving function calls.
                 self._contents.append(
-                    types.Content(role="user", parts=function_responses)
+                    Content(role="user", parts=function_responses)
                 )
 
             if not await self._ask_continue(steps):
@@ -365,14 +325,14 @@ class AgentController:
 
     async def _handle_function_call(
         self,
-        call: types.FunctionCall,
+        call: FunctionCall,
         tool_set: ToolSet,
         emit: Callable[[AgentEvent], None],
-    ) -> types.Part:
+    ) -> Part:
         """Validate and execute one function call, returning its response part."""
 
         requested_name = call.name or ""
-        arguments, argument_error = _normalise_arguments(call.args)
+        arguments, argument_error = _normalise_arguments(call.arguments)
         tool = tool_set.resolve(requested_name)
 
         if tool is None:
@@ -406,7 +366,7 @@ class AgentController:
 
         try:
             result = await self._mcp.call_tool(tool, arguments)
-        except Exception as exc:  # noqa: BLE001 - sent back to Gemini to explain
+        except Exception as exc:  # noqa: BLE001 - sent back to the model to explain
             message = f"MCP tool execution failed: {type(exc).__name__}: {exc}"
             logger.warning("Tool '%s' failed: %s", tool.name, exc)
             emit(ToolResultEvent(tool.name, message, is_error=True))
@@ -458,34 +418,11 @@ class AgentController:
             return False, f"Tool confirmation failed: {exc}"
         return bool(approved), None
 
-    def _extract_content(
-        self, response: types.GenerateContentResponse
-    ) -> types.Content:
-        candidates = response.candidates or []
-        if not candidates:
-            feedback = getattr(response, "prompt_feedback", None)
-            reason = getattr(feedback, "block_reason", None)
-            suffix = f" (reason: {reason})" if reason else ""
-            raise AgentError(
-                "The model returned no candidates. The prompt may have been blocked"
-                f"{suffix}."
-            )
-
-        candidate = candidates[0]
-        content = candidate.content
-        if content is None:
-            finish_reason = getattr(candidate, "finish_reason", None)
-            raise AgentError(
-                "The model returned an empty response"
-                + (f" (finish reason: {finish_reason})." if finish_reason else ".")
-            )
-        return content
-
 
 def _parts_from_content(
-    content: types.Content,
-) -> tuple[list[types.FunctionCall], list[str]]:
-    calls: list[types.FunctionCall] = []
+    content: Content,
+) -> tuple[list[FunctionCall], list[str]]:
+    calls: list[FunctionCall] = []
     text_parts: list[str] = []
     for part in content.parts or []:
         if part.function_call is not None:
@@ -496,7 +433,7 @@ def _parts_from_content(
 
 
 def _normalise_arguments(raw: Any) -> tuple[dict[str, Any], str | None]:
-    """Gemini normally returns a dict, but malformed calls must not crash us."""
+    """The model normally returns a dict, but malformed calls must not crash us."""
 
     if raw is None:
         return {}, None
@@ -556,14 +493,13 @@ def _function_response(
     *,
     result: str | None = None,
     error: str | None = None,
-) -> types.Part:
+) -> Part:
     payload: dict[str, Any] = (
         {"error": error} if error is not None else {"result": result}
     )
-    response = types.FunctionResponse(name=name, response=payload)
-    if call_id:
-        response.id = call_id
-    return types.Part(function_response=response)
+    return Part(
+        function_response=FunctionResponse(name=name, response=payload, id=call_id)
+    )
 
 
 def _truncate(text: str, limit: int) -> str:

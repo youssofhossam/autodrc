@@ -19,7 +19,7 @@ class StatusEvent:
 
 @dataclass(frozen=True)
 class AssistantEvent:
-    """Text produced by Gemini.
+    """Text produced by the model.
 
     This may be a final answer or an intermediate message that accompanies
     function calls.

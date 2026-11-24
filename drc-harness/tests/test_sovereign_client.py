@@ -5,10 +5,10 @@ from typing import Any
 
 import httpx
 import pytest
-from google.genai import types
 from openai import APIStatusError, OpenAIError
 
-from app.llm.openrouter import OpenRouterClient, OpenRouterError
+from app.llm.messages import Content, FunctionCall, FunctionResponse, Part
+from app.llm.sovereign import SovereignClient, SovereignError
 from tests.conftest import make_tool
 
 
@@ -38,10 +38,10 @@ class _FakeClient:
 
 def _make_client(
     result: Any = None, error: BaseException | None = None
-) -> tuple[OpenRouterClient, _FakeCompletions]:
-    client = OpenRouterClient(
-        api_key="sk-or-v1-" + "a" * 32,
-        model="google/gemini-2.5-flash",
+) -> tuple[SovereignClient, _FakeCompletions]:
+    client = SovereignClient(
+        api_key="sovereign-test-key",
+        model="sovereign-model",
         system_instruction="Be helpful.",
     )
     completions = _FakeCompletions(result, error)
@@ -69,8 +69,16 @@ def _tool_call(
     )
 
 
-def _user(text: str) -> types.Content:
-    return types.Content(role="user", parts=[types.Part(text=text)])
+def _user(text: str) -> Content:
+    return Content(role="user", parts=[Part(text=text)])
+
+
+def test_default_base_url_points_at_sovereign() -> None:
+    client = SovereignClient(api_key="sovereign-test-key", model="sovereign-model")
+
+    assert str(client._client.base_url).rstrip("/") == (
+        "https://backend.sovereigneg.com/v1"
+    )
 
 
 @pytest.mark.asyncio
@@ -79,10 +87,10 @@ async def test_text_completion_is_converted() -> None:
 
     response = await client.generate([_user("hi")], client.build_tools([]))
 
-    assert response.candidates[0].content.parts[0].text == "hello"
-    assert response.candidates[0].finish_reason == types.FinishReason.STOP
+    assert response.role == "model"
+    assert response.parts[0].text == "hello"
     request = completions.calls[0]
-    assert request["model"] == "google/gemini-2.5-flash"
+    assert request["model"] == "sovereign-model"
     assert request["messages"][0] == {"role": "system", "content": "Be helpful."}
     assert request["messages"][1] == {"role": "user", "content": "hi"}
     assert "tools" not in request
@@ -107,7 +115,7 @@ async def test_tools_use_raw_mcp_json_schema() -> None:
     assert definition["function"]["description"].startswith(
         "[MCP server: test-server]"
     )
-    # OpenRouter accepts the schema unchanged, unlike Gemini.
+    # The endpoint accepts the schema unchanged.
     assert definition["function"]["parameters"] == schema
     assert completions.calls[0]["tool_choice"] == "auto"
 
@@ -120,10 +128,11 @@ async def test_tool_call_is_converted() -> None:
 
     response = await client.generate([_user("hi")], client.build_tools([]))
 
-    call = response.candidates[0].content.parts[0].function_call
+    call = response.parts[0].function_call
+    assert isinstance(call, FunctionCall)
     assert call.name == "echo"
     assert call.id == "call_1"
-    assert call.args == {"text": "hi"}
+    assert call.arguments == {"text": "hi"}
 
 
 @pytest.mark.asyncio
@@ -137,31 +146,26 @@ async def test_malformed_arguments_are_preserved_for_the_controller() -> None:
 
     response = await client.generate([], client.build_tools([]))
 
-    call = response.candidates[0].content.parts[0].function_call
-    assert call.args == "{not json"
+    assert response.parts[0].function_call.arguments == "{not json"
 
 
 @pytest.mark.asyncio
 async def test_history_is_translated_to_openai_messages() -> None:
     client, completions = _make_client(_completion(content="done"))
-    history: list[types.Content] = [
+    history: list[Content] = [
         _user("run echo"),
-        types.Content(
+        Content(
             role="model",
             parts=[
-                types.Part(text="Calling the tool."),
-                types.Part(
-                    function_call=types.FunctionCall(
-                        name="echo", args={"text": "hi"}, id="call_1"
-                    )
-                ),
+                Part(text="Calling the tool."),
+                Part(function_call=FunctionCall(name="echo", arguments={"text": "hi"}, id="call_1")),
             ],
         ),
-        types.Content(
+        Content(
             role="user",
             parts=[
-                types.Part(
-                    function_response=types.FunctionResponse(
+                Part(
+                    function_response=FunctionResponse(
                         name="echo",
                         response={"result": "echo result"},
                         id="call_1",
@@ -192,19 +196,17 @@ async def test_tool_results_pair_by_order_when_ids_are_missing() -> None:
     client, completions = _make_client(_completion(content="done"))
     history = [
         _user("run echo"),
-        types.Content(
+        Content(
             role="model",
             parts=[
-                types.Part(
-                    function_call=types.FunctionCall(name="echo", args={"text": "hi"})
-                )
+                Part(function_call=FunctionCall(name="echo", arguments={"text": "hi"}))
             ],
         ),
-        types.Content(
+        Content(
             role="user",
             parts=[
-                types.Part(
-                    function_response=types.FunctionResponse(
+                Part(
+                    function_response=FunctionResponse(
                         name="echo", response={"error": "denied"}
                     )
                 )
@@ -225,27 +227,23 @@ async def test_tool_results_pair_by_order_when_ids_are_missing() -> None:
 async def test_multiple_tool_calls_and_results_are_kept_in_order() -> None:
     client, completions = _make_client(_completion(content="done"))
     history = [
-        types.Content(
+        Content(
             role="model",
             parts=[
-                types.Part(
-                    function_call=types.FunctionCall(name="one", args={}, id="a")
-                ),
-                types.Part(
-                    function_call=types.FunctionCall(name="two", args={}, id="b")
-                ),
+                Part(function_call=FunctionCall(name="one", arguments={}, id="a")),
+                Part(function_call=FunctionCall(name="two", arguments={}, id="b")),
             ],
         ),
-        types.Content(
+        Content(
             role="user",
             parts=[
-                types.Part(
-                    function_response=types.FunctionResponse(
+                Part(
+                    function_response=FunctionResponse(
                         name="one", response={"result": "1"}, id="a"
                     )
                 ),
-                types.Part(
-                    function_response=types.FunctionResponse(
+                Part(
+                    function_response=FunctionResponse(
                         name="two", response={"result": "2"}, id="b"
                     )
                 ),
@@ -269,11 +267,11 @@ async def test_multiple_tool_calls_and_results_are_kept_in_order() -> None:
 async def test_thought_parts_are_not_replayed_as_text() -> None:
     client, completions = _make_client(_completion(content="done"))
     history = [
-        types.Content(
+        Content(
             role="model",
             parts=[
-                types.Part(text="internal reasoning", thought=True),
-                types.Part(text="visible answer"),
+                Part(text="internal reasoning", thought=True),
+                Part(text="visible answer"),
             ],
         )
     ]
@@ -288,14 +286,16 @@ async def test_thought_parts_are_not_replayed_as_text() -> None:
 async def test_empty_completion_raises_with_finish_reason() -> None:
     client, _ = _make_client(_completion(content=None, finish_reason="length"))
 
-    with pytest.raises(OpenRouterError, match="finish reason: length"):
+    with pytest.raises(SovereignError, match="finish reason: length"):
         await client.generate([_user("hi")], client.build_tools([]))
 
 
 @pytest.mark.asyncio
 async def test_status_errors_are_redacted_and_hinted() -> None:
-    secret = "sk-or-v1-" + "b" * 32
-    request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    secret = "sovereign-test-key"
+    request = httpx.Request(
+        "POST", "https://backend.sovereigneg.com/v1/chat/completions"
+    )
     error = APIStatusError(
         f"Unauthorized for {secret}",
         response=httpx.Response(401, request=request),
@@ -303,21 +303,21 @@ async def test_status_errors_are_redacted_and_hinted() -> None:
     )
     client, _ = _make_client(error=error)
 
-    with pytest.raises(OpenRouterError) as raised:
+    with pytest.raises(SovereignError) as raised:
         await client.generate([], client.build_tools([]))
 
     message = str(raised.value)
     assert secret not in message
     assert "[redacted]" in message
-    assert "OPENROUTER_API_KEY" in message
+    assert "SOVEREIGN_API_KEY" in message
 
 
 @pytest.mark.asyncio
 async def test_generic_sdk_errors_are_redacted() -> None:
-    secret = "sk-or-v1-" + "c" * 32
+    secret = "sk-" + "c" * 32
     client, _ = _make_client(error=OpenAIError(f"failed for {secret}"))
 
-    with pytest.raises(OpenRouterError) as raised:
+    with pytest.raises(SovereignError) as raised:
         await client.generate([], client.build_tools([]))
 
     assert secret not in str(raised.value)
@@ -327,18 +327,18 @@ async def test_generic_sdk_errors_are_redacted() -> None:
 def test_model_can_be_changed_and_empty_model_is_rejected() -> None:
     client, _ = _make_client()
 
-    client.set_model("  anthropic/claude-sonnet-4  ")
-    assert client.model == "anthropic/claude-sonnet-4"
+    client.set_model("  another-model  ")
+    assert client.model == "another-model"
 
-    with pytest.raises(OpenRouterError, match="OPENROUTER_MODEL"):
+    with pytest.raises(SovereignError, match="SOVEREIGN_MODEL"):
         client.set_model("   ")
 
 
 def test_missing_key_or_model_is_rejected() -> None:
-    with pytest.raises(OpenRouterError, match="OPENROUTER_API_KEY"):
-        OpenRouterClient(api_key="", model="some/model")
-    with pytest.raises(OpenRouterError, match="OPENROUTER_MODEL"):
-        OpenRouterClient(api_key="sk-or-v1-key", model="")
+    with pytest.raises(SovereignError, match="SOVEREIGN_API_KEY"):
+        SovereignClient(api_key="", model="sovereign-model")
+    with pytest.raises(SovereignError, match="SOVEREIGN_MODEL"):
+        SovereignClient(api_key="sovereign-test-key", model="")
 
 
 @pytest.mark.asyncio
@@ -362,7 +362,7 @@ class _SequenceCompletions:
 
 
 @pytest.mark.asyncio
-async def test_agent_loop_executes_tools_through_openrouter() -> None:
+async def test_agent_loop_executes_tools_through_sovereign() -> None:
     from app.agent.controller import AgentController
     from tests.conftest import FakeMCP
 

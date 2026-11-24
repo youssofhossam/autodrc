@@ -1,29 +1,30 @@
-"""LLM layer: provider clients and MCP tool-schema conversion."""
+"""LLM layer: the provider client and provider-neutral tool/history types."""
 
 from app.llm.factory import create_llm
-from app.llm.gemini import GeminiClient, GeminiError
-from app.llm.openrouter import OpenRouterClient, OpenRouterError
+from app.llm.messages import Content, FunctionCall, FunctionResponse, Part
+from app.llm.openai_compat import OpenAICompatClient, OpenAICompatError
 from app.llm.schema import (
-    GeminiToolSet,
     ToolSet,
     ToolSpec,
     build_specs,
     build_tool_set,
-    json_schema_to_gemini,
     sanitize_function_name,
 )
+from app.llm.sovereign import SovereignClient, SovereignError
 
 __all__ = [
-    "GeminiClient",
-    "GeminiError",
-    "GeminiToolSet",
-    "OpenRouterClient",
-    "OpenRouterError",
+    "Content",
+    "FunctionCall",
+    "FunctionResponse",
+    "OpenAICompatClient",
+    "OpenAICompatError",
+    "Part",
+    "SovereignClient",
+    "SovereignError",
     "ToolSet",
     "ToolSpec",
     "build_specs",
     "build_tool_set",
     "create_llm",
-    "json_schema_to_gemini",
     "sanitize_function_name",
 ]

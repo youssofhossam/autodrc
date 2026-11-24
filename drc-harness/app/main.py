@@ -17,16 +17,15 @@ from dotenv import load_dotenv
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app.agent.controller import AgentController
-from app.config import PROVIDERS, ConfigError, Settings
+from app.config import PROVIDER, ConfigError, Settings
 from app.gui.dialogs import show_startup_error
 from app.gui.icons import app_icon
-from app.gui.models import AppInfo, ProviderInfo
+from app.gui.models import AppInfo
 from app.gui.theme import apply_theme
 from app.gui.window import ChatWindow
 from app.instructions import system_instruction_provider
 from app.llm import create_llm
-from app.llm.gemini import GeminiError
-from app.llm.openrouter import OpenRouterError
+from app.llm.openai_compat import OpenAICompatError
 from app.mcp_client.client import MCPClient, MCPConfigError, load_server_configs
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -68,8 +67,8 @@ def main() -> int:
     log_file = setup_logging(settings.log_level)
     logger.info(
         "Starting autodrc. Provider=%s Model=%s",
-        settings.llm_provider,
-        settings.model,
+        PROVIDER,
+        settings.sovereign_model,
     )
 
     try:
@@ -85,12 +84,11 @@ def main() -> int:
 
     try:
         llm = create_llm(settings)
-    except (GeminiError, OpenRouterError) as exc:
+    except OpenAICompatError as exc:
         logger.error("Model provider configuration error: %s", exc)
         show_startup_error(
             "autodrc — Model configuration error",
-            f"The {settings.llm_provider.title()} client could not be created.\n\n"
-            f"{exc}",
+            f"The Sovereign EG client could not be created.\n\n{exc}",
             traceback.format_exc(),
         )
         return 2
@@ -111,17 +109,14 @@ def main() -> int:
         mcp,
         max_iterations=settings.max_tool_iterations,
         max_tool_result_chars=settings.max_tool_result_chars,
-        llm_factory=lambda provider, model: create_llm(
-            settings, provider=provider, model=model
-        ),
         system_instruction=system_instruction_provider(
             settings.system_instruction, settings.instructions_path
         ),
     )
 
     info = AppInfo(
-        provider=settings.llm_provider,
-        model=settings.model,
+        provider=PROVIDER,
+        model=settings.sovereign_model,
         api_key_configured=settings.api_key_configured,
         mcp_servers=tuple(server.name for server in servers),
         mcp_config_path=str(settings.mcp_config_path),
@@ -129,14 +124,6 @@ def main() -> int:
         max_result_chars=settings.max_tool_result_chars,
         temperature=settings.temperature,
         log_file=str(log_file),
-        providers=tuple(
-            ProviderInfo(
-                provider=name,
-                model=settings.model_for(name),
-                api_key_configured=settings.api_key_configured_for(name),
-            )
-            for name in PROVIDERS
-        ),
     )
 
     window = ChatWindow(

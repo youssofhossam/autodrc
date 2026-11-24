@@ -1,3 +1,1 @@
-"""Agentic Gemini + MCP chatbot."""
-
-__version__ = "0.1.0"
+"""Agentic MCP chatbot with a Qt desktop UI."""

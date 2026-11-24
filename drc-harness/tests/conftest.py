@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Sequence
 from typing import Any
 
 import pytest
-from google.genai import types
 
-from app.llm.schema import GeminiToolSet, build_tool_set
+from app.llm.messages import Content, FunctionCall, Part
+from app.llm.schema import ToolSet, build_tool_set
 from app.mcp_client.client import MCPTool, ToolResult
 
 
@@ -34,46 +35,35 @@ def make_tool(
     )
 
 
-def text_response(text: str) -> types.GenerateContentResponse:
-    return types.GenerateContentResponse(
-        candidates=[
-            types.Candidate(
-                content=types.Content(role="model", parts=[types.Part(text=text)])
-            )
-        ]
-    )
+def text_response(text: str) -> Content:
+    return Content(role="model", parts=[Part(text=text)])
 
 
 def function_call(
     name: str, args: Any = None, call_id: str | None = None
-) -> types.FunctionCall:
+) -> FunctionCall:
     # The real model normally sends a dict. The string case lets tests cover
-    # malformed arguments without pydantic rejecting them while constructing
-    # the fake response.
-    if isinstance(args, str):
-        return types.FunctionCall.model_construct(name=name, args=args, id=call_id)
-    return types.FunctionCall(name=name, args=args, id=call_id)
+    # malformed arguments.
+    return FunctionCall(name=name, arguments={} if args is None else args, id=call_id)
 
 
 def tool_call_response(
-    *calls: types.FunctionCall, text: str | None = None
-) -> types.GenerateContentResponse:
-    parts: list[types.Part] = []
+    *calls: FunctionCall, text: str | None = None
+) -> Content:
+    parts: list[Part] = []
     if text:
-        parts.append(types.Part(text=text))
-    parts.extend(types.Part(function_call=call) for call in calls)
-    return types.GenerateContentResponse(
-        candidates=[types.Candidate(content=types.Content(role="model", parts=parts))]
-    )
+        parts.append(Part(text=text))
+    parts.extend(Part(function_call=call) for call in calls)
+    return Content(role="model", parts=parts)
 
 
 class ScriptedLLM:
-    """Returns pre-scripted Gemini responses and records every request."""
+    """Returns pre-scripted model turns and records every request."""
 
-    def __init__(self, responses: Sequence[types.GenerateContentResponse]) -> None:
+    def __init__(self, responses: Sequence[Content]) -> None:
         self._responses = list(responses)
-        self.requests: list[list[types.Content]] = []
-        self.tool_sets: list[GeminiToolSet] = []
+        self.requests: list[list[Content]] = []
+        self.tool_sets: list[ToolSet] = []
         self.system_instructions: list[str | None] = []
         self.closed = False
         self.model = "scripted-model"
@@ -81,16 +71,16 @@ class ScriptedLLM:
     def set_model(self, model: str) -> None:
         self.model = model
 
-    def build_tools(self, mcp_tools: Sequence[MCPTool]) -> GeminiToolSet:
+    def build_tools(self, mcp_tools: Sequence[MCPTool]) -> ToolSet:
         return build_tool_set(mcp_tools)
 
     async def generate(
         self,
-        contents: Sequence[types.Content],
-        tool_set: GeminiToolSet,
+        contents: Sequence[Content],
+        tool_set: ToolSet,
         system_instruction: str | None = None,
-    ) -> types.GenerateContentResponse:
-        self.requests.append([content.model_copy(deep=True) for content in contents])
+    ) -> Content:
+        self.requests.append([copy.deepcopy(content) for content in contents])
         self.tool_sets.append(tool_set)
         self.system_instructions.append(system_instruction)
         if not self._responses:

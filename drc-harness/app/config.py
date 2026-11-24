@@ -22,15 +22,10 @@ DEFAULT_SYSTEM_INSTRUCTION = (
     "invent tool names or arguments."
 )
 
-PROVIDERS = ("gemini", "openrouter")
-DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+PROVIDER = "sovereign"
+DEFAULT_SOVEREIGN_BASE_URL = "https://backend.sovereigneg.com/v1"
 
 _DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "mcp_servers.json"
-_PROVIDER_ALIASES = {
-    "google": "gemini",
-    "open-router": "openrouter",
-    "open_router": "openrouter",
-}
 
 
 class ConfigError(RuntimeError):
@@ -39,14 +34,9 @@ class ConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class Settings:
-    llm_provider: str
-    gemini_api_key: str
-    gemini_model: str
-    openrouter_api_key: str
-    openrouter_model: str
-    openrouter_base_url: str
-    openrouter_site_url: str
-    openrouter_app_name: str
+    sovereign_api_key: str
+    sovereign_model: str
+    sovereign_base_url: str
     system_instruction: str
     instructions_path: Path | None
     temperature: float | None
@@ -60,47 +50,35 @@ class Settings:
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
         source = os.environ if env is None else env
 
-        provider = _parse_provider(source.get("LLM_PROVIDER"))
+        sovereign_key = (
+            source.get("SOVEREIGN_API_KEY", "").strip()
+            or source.get("SOVEG_API_KEY", "").strip()
+        )
+        sovereign_model = (
+            source.get("SOVEREIGN_MODEL", "").strip()
+            or source.get("SOVEG_MODEL", "").strip()
+        )
 
-        api_key = source.get("GEMINI_API_KEY", "").strip()
-        model = source.get("GEMINI_MODEL", "").strip()
-        openrouter_key = source.get("OPENROUTER_API_KEY", "").strip()
-        openrouter_model = source.get("OPENROUTER_MODEL", "").strip()
-
-        if provider == "gemini":
-            if not api_key:
-                raise ConfigError(
-                    "GEMINI_API_KEY is not set. Copy .env.example to .env and add "
-                    "your Google AI Studio API key."
-                )
-            if not model:
-                raise ConfigError(
-                    "GEMINI_MODEL is not set. Set it to a Gemini model that supports "
-                    "function calling, for example gemini-2.5-flash."
-                )
-        else:
-            if not openrouter_key:
-                raise ConfigError(
-                    "OPENROUTER_API_KEY is not set while LLM_PROVIDER=openrouter. "
-                    "Create a key at https://openrouter.ai/keys and add it to .env."
-                )
-            if not openrouter_model:
-                raise ConfigError(
-                    "OPENROUTER_MODEL is not set while LLM_PROVIDER=openrouter. "
-                    "Set it to a tool-capable model, for example "
-                    "google/gemini-2.5-flash or anthropic/claude-sonnet-4.5."
-                )
+        if not sovereign_key:
+            raise ConfigError(
+                "SOVEREIGN_API_KEY is not set. Copy .env.example to .env and add "
+                "the key provided for https://backend.sovereigneg.com."
+            )
+        if not sovereign_model:
+            raise ConfigError(
+                "SOVEREIGN_MODEL is not set. Set it to a model served by the "
+                "Sovereign EG endpoint that supports tool calling."
+            )
 
         system_instruction = (
             source.get("LLM_SYSTEM_INSTRUCTION", "").strip()
-            or source.get("GEMINI_SYSTEM_INSTRUCTION", "").strip()
             or DEFAULT_SYSTEM_INSTRUCTION
         )
 
         instructions_path = _instructions_path(source.get("AGENTS_MD_PATH"))
 
         temperature = _optional_float(
-            _temperature_setting(source, provider), "LLM_TEMPERATURE"
+            _temperature_setting(source), "LLM_TEMPERATURE"
         )
         if temperature is not None and not 0.0 <= temperature <= 2.0:
             raise ConfigError("LLM_TEMPERATURE must be between 0.0 and 2.0.")
@@ -124,21 +102,15 @@ class Settings:
         log_level = source.get("LOG_LEVEL", "INFO").strip().upper() or "INFO"
 
         base_url = (
-            source.get("OPENROUTER_BASE_URL", "").strip()
-            or DEFAULT_OPENROUTER_BASE_URL
+            source.get("SOVEREIGN_BASE_URL", "").strip()
+            or source.get("SOVEG_BASE_URL", "").strip()
+            or DEFAULT_SOVEREIGN_BASE_URL
         ).rstrip("/")
-        site_url = source.get("OPENROUTER_SITE_URL", "").strip()
-        app_name = source.get("OPENROUTER_APP_NAME", "").strip() or "autodrc"
 
         return cls(
-            llm_provider=provider,
-            gemini_api_key=api_key,
-            gemini_model=model,
-            openrouter_api_key=openrouter_key,
-            openrouter_model=openrouter_model,
-            openrouter_base_url=base_url,
-            openrouter_site_url=site_url,
-            openrouter_app_name=app_name,
+            sovereign_api_key=sovereign_key,
+            sovereign_model=sovereign_model,
+            sovereign_base_url=base_url,
             system_instruction=system_instruction,
             instructions_path=instructions_path,
             temperature=temperature,
@@ -150,35 +122,10 @@ class Settings:
         )
 
     @property
-    def model(self) -> str:
-        """The model name for the configured provider."""
-
-        return self.model_for(self.llm_provider)
-
-    @property
     def api_key_configured(self) -> bool:
-        """Whether the configured provider has an API key (never the key itself)."""
+        """Whether an API key is set (never the key itself)."""
 
-        return self.api_key_configured_for(self.llm_provider)
-
-    def model_for(self, provider: str) -> str:
-        """The model name configured for `provider`."""
-
-        return (
-            self.openrouter_model
-            if provider == "openrouter"
-            else self.gemini_model
-        )
-
-    def api_key_configured_for(self, provider: str) -> bool:
-        """Whether `provider` has an API key, without exposing the key itself."""
-
-        key = (
-            self.openrouter_api_key
-            if provider == "openrouter"
-            else self.gemini_api_key
-        )
-        return bool(key)
+        return bool(self.sovereign_api_key)
 
 
 def _instructions_path(raw: str | None) -> Path | None:
@@ -197,20 +144,11 @@ def _instructions_path(raw: str | None) -> Path | None:
     return path if path.is_absolute() else DEFAULT_INSTRUCTIONS_PATH.parent / path
 
 
-def _parse_provider(raw: str | None) -> str:
-    value = (raw or "gemini").strip().lower()
-    value = _PROVIDER_ALIASES.get(value, value)
-    if value not in PROVIDERS:
-        choices = ", ".join(PROVIDERS)
-        raise ConfigError(f"LLM_PROVIDER must be one of: {choices}.")
-    return value
-
-
-def _temperature_setting(source: Mapping[str, str], provider: str) -> str | None:
+def _temperature_setting(source: Mapping[str, str]) -> str | None:
     generic = source.get("LLM_TEMPERATURE")
     if generic is not None and generic.strip():
         return generic
-    return source.get(f"{provider.upper()}_TEMPERATURE")
+    return source.get("SOVEREIGN_TEMPERATURE")
 
 
 def _optional_float(raw: str | None, name: str) -> float | None:
