@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+runs/
+drc_reports/
+benchmark_simple_runs.csv
+deepseek_20tools.txt
+__pycache__/
+.pytest_cache/
