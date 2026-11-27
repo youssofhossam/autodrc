@@ -1,0 +1,1266 @@
+{
+  "schema_version": 1,
+  "pdk": "sky130",
+  "scope": "Interconnect reference: LI, Mcon, M1-M3 and selected M4/M5/via checks. Device-layer repair excluded; not complete deck coverage.",
+  "reference_status": "Published SKY130 rules and public KLayout deck/report categories; installed deck not verified. Exact category IDs are distinct; do not strip suffixes. Never guess unknown thresholds or infer same-net connectivity from proximity.",
+  "verified_deck_sha256": null,
+  "sources": {
+    "layer_mapping": "https://skywater-pdk.readthedocs.io/en/main/rules/layers.html",
+    "rules": "https://skywater-pdk.readthedocs.io/en/main/rules/periphery.html",
+    "public_klayout_deck": "https://github.com/efabless/sky130_klayout_pdk/blob/main/tech/sky130/drc/sky130A_mr.drc",
+    "public_report": "https://foss-eda-tools.googlesource.com/third_party/shuttle/sky130/mpw-005/slot-017/+/refs/heads/main/mpw_precheck/outputs/reports/klayout_beol_check.xml",
+    "public_report_upper_metals": "https://foss-eda-tools.googlesource.com/third_party/shuttle/sky130/mpw-006/slot-006/+/refs/heads/main/tapeout/outputs/klayout_beol_report.xml.summary"
+  },
+  "layers": {
+    "licon1": "66/44",
+    "li1": "67/20",
+    "mcon": "67/44",
+    "met1": "68/20",
+    "via": "68/44",
+    "met2": "69/20",
+    "via2": "69/44",
+    "met3": "70/20",
+    "via3": "70/44",
+    "met4": "71/20",
+    "via4": "71/44",
+    "met5": "72/20"
+  },
+  "layer_relationships": {
+    "licon1": [
+      "li1"
+    ],
+    "li1": [
+      "licon1",
+      "mcon"
+    ],
+    "mcon": [
+      "li1",
+      "met1"
+    ],
+    "met1": [
+      "mcon",
+      "via"
+    ],
+    "via": [
+      "met1",
+      "met2"
+    ],
+    "met2": [
+      "via",
+      "via2"
+    ],
+    "via2": [
+      "met2",
+      "met3"
+    ],
+    "met3": [
+      "via2",
+      "via3"
+    ],
+    "via3": [
+      "met3",
+      "met4"
+    ],
+    "met4": [
+      "via3",
+      "via4"
+    ],
+    "via4": [
+      "met4",
+      "met5"
+    ],
+    "met5": [
+      "via4"
+    ]
+  },
+  "rules": {
+    "m1.1": {
+      "description": "M1 minimum width",
+      "layers": [
+        "met1"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um"
+        }
+      ]
+    },
+    "m1.2": {
+      "description": "M1 minimum spacing",
+      "layers": [
+        "met1"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um"
+        }
+      ]
+    },
+    "m1.3a": {
+      "description": "M1 spacing near large-metal extensions",
+      "layers": [
+        "met1"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.28,
+          "unit": "um"
+        }
+      ],
+      "condition": "Only features extending from huge metal (width and length over 3 um), within 0.28 um of that metal; see source for applicability."
+    },
+    "m1.3b": {
+      "description": "M1 spacing from huge metal",
+      "layers": [
+        "met1"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.28,
+          "unit": "um"
+        }
+      ],
+      "condition": "Huge metal geometry; excludes features covered by the corresponding .3a rule."
+    },
+    "m1.4": {
+      "description": "M1 enclosure of mcon",
+      "layers": [
+        "met1",
+        "mcon"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.03,
+          "unit": "um"
+        }
+      ],
+      "condition": "Periphery; special named-cell exemptions in m1.4a."
+    },
+    "m1.5": {
+      "description": "M1 adjacent-side mcon enclosure",
+      "layers": [
+        "met1",
+        "mcon"
+      ],
+      "constraints": [
+        {
+          "quantity": "adjacent_side_enclosure",
+          "operator": ">=",
+          "value": 0.06,
+          "unit": "um"
+        }
+      ],
+      "condition": "Periphery, aluminum flow; one of two adjacent sides as specified by manual; verify deck semantics."
+    },
+    "m1.6": {
+      "description": "M1 minimum area",
+      "layers": [
+        "met1"
+      ],
+      "constraints": [
+        {
+          "quantity": "area",
+          "operator": ">=",
+          "value": 0.083,
+          "unit": "um2"
+        }
+      ]
+    },
+    "m1.7": {
+      "description": "M1 minimum hole area",
+      "layers": [
+        "met1"
+      ],
+      "constraints": [
+        {
+          "quantity": "hole_area",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um2"
+        }
+      ]
+    },
+    "m2.1": {
+      "description": "M2 minimum width",
+      "layers": [
+        "met2"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um"
+        }
+      ]
+    },
+    "m2.2": {
+      "description": "M2 minimum spacing",
+      "layers": [
+        "met2"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um"
+        }
+      ]
+    },
+    "m2.3a": {
+      "description": "M2 spacing near large-metal extensions",
+      "layers": [
+        "met2"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.28,
+          "unit": "um"
+        }
+      ],
+      "condition": "Only features extending from huge metal (width and length over 3 um), within 0.28 um of that metal; see source for applicability."
+    },
+    "m2.3b": {
+      "description": "M2 spacing from huge metal",
+      "layers": [
+        "met2"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.28,
+          "unit": "um"
+        }
+      ],
+      "condition": "Huge metal geometry; excludes features covered by the corresponding .3a rule."
+    },
+    "m2.4": {
+      "description": "M2 enclosure of via1",
+      "layers": [
+        "met2",
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.055,
+          "unit": "um"
+        }
+      ],
+      "condition": "Periphery, aluminum flow."
+    },
+    "m2.5": {
+      "description": "M2 adjacent-side via1 enclosure",
+      "layers": [
+        "met2",
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "adjacent_side_enclosure",
+          "operator": ">=",
+          "value": 0.085,
+          "unit": "um"
+        }
+      ],
+      "condition": "Aluminum flow; adjacent-side requirement, not blanket all-side minimum."
+    },
+    "m2.6": {
+      "description": "M2 minimum area",
+      "layers": [
+        "met2"
+      ],
+      "constraints": [
+        {
+          "quantity": "area",
+          "operator": ">=",
+          "value": 0.0676,
+          "unit": "um2"
+        }
+      ]
+    },
+    "m2.7": {
+      "description": "M2 minimum hole area",
+      "layers": [
+        "met2"
+      ],
+      "constraints": [
+        {
+          "quantity": "hole_area",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um2"
+        }
+      ]
+    },
+    "m3.1": {
+      "description": "M3 minimum width",
+      "layers": [
+        "met3"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.3,
+          "unit": "um"
+        }
+      ]
+    },
+    "m3.2": {
+      "description": "M3 minimum spacing",
+      "layers": [
+        "met3"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.3,
+          "unit": "um"
+        }
+      ]
+    },
+    "m3.4": {
+      "description": "M3 enclosure of via2",
+      "layers": [
+        "met3",
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.065,
+          "unit": "um"
+        }
+      ],
+      "condition": "Aluminum flow."
+    },
+    "m3.6": {
+      "description": "M3 minimum area",
+      "layers": [
+        "met3"
+      ],
+      "constraints": [
+        {
+          "quantity": "area",
+          "operator": ">=",
+          "value": 0.24,
+          "unit": "um2"
+        }
+      ]
+    },
+    "via.1a": {
+      "description": "Via1 square dimensions",
+      "layers": [
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "square_side",
+          "operator": "==",
+          "value": 0.15,
+          "unit": "um"
+        }
+      ],
+      "condition": "Aluminum flow, outside areaid.mt. Public KLayout parent category checks rectangularity; width/length subchecks are separate."
+    },
+    "via.2": {
+      "description": "Via1 spacing",
+      "layers": [
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.17,
+          "unit": "um"
+        }
+      ],
+      "condition": "Aluminum flow."
+    },
+    "via.4a": {
+      "description": "M1 enclosure of 0.15 um via1",
+      "layers": [
+        "met1",
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.055,
+          "unit": "um"
+        }
+      ],
+      "condition": "0.150 um via."
+    },
+    "via.5a": {
+      "description": "M1 adjacent-side enclosure of 0.15 um via1",
+      "layers": [
+        "met1",
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "adjacent_side_enclosure",
+          "operator": ">=",
+          "value": 0.085,
+          "unit": "um"
+        }
+      ],
+      "condition": "0.150 um via; adjacent-side requirement, not blanket all-side minimum."
+    },
+    "via2.1a": {
+      "description": "Via2 square dimensions",
+      "layers": [
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "square_side",
+          "operator": "==",
+          "value": 0.2,
+          "unit": "um"
+        }
+      ],
+      "condition": "Aluminum flow; exceptions via2.1b through via2.1f. Public KLayout parent category checks rectangularity; width/length subchecks are separate."
+    },
+    "via2.2": {
+      "description": "Via2 spacing",
+      "layers": [
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.2,
+          "unit": "um"
+        }
+      ],
+      "condition": "Aluminum flow."
+    },
+    "via2.4": {
+      "description": "M2 enclosure of via2",
+      "layers": [
+        "met2",
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.04,
+          "unit": "um"
+        }
+      ],
+      "condition": "Aluminum flow; special 1.5 um via2 within areaid.mt has separate rule."
+    },
+    "via2.5": {
+      "description": "M2 adjacent-side via2 enclosure",
+      "layers": [
+        "met2",
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "adjacent_side_enclosure",
+          "operator": ">=",
+          "value": 0.085,
+          "unit": "um"
+        }
+      ],
+      "condition": "Aluminum flow; adjacent-side requirement. Public report description names M3 whereas published rule is M2; check installed implementation before choosing the enclosing layer."
+    },
+    "li.1": {
+      "description": "LI minimum width",
+      "layers": [
+        "li1"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.17,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout deck: outside or crossing areaid.ce; verify installed deck."
+    },
+    "li.3": {
+      "description": "LI minimum spacing, including narrow notches in merged LI",
+      "layers": [
+        "li1"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.17,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout deck: outside or crossing areaid.ce; verify installed deck. Distinguish separate conductors from an already connected notch; do not short unknown nets."
+    },
+    "li.5": {
+      "description": "LI enclosure of licon on adjacent sides",
+      "layers": [
+        "li1",
+        "licon1"
+      ],
+      "constraints": [
+        {
+          "quantity": "adjacent_side_enclosure",
+          "operator": ">=",
+          "value": 0.08,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout deck checks adjacent-edge enclosure of licon outside areaid.ce; verify exact corner logic locally."
+    },
+    "li.6": {
+      "description": "LI minimum area",
+      "layers": [
+        "li1"
+      ],
+      "constraints": [
+        {
+          "quantity": "area",
+          "operator": ">=",
+          "value": 0.0561,
+          "unit": "um^2"
+        }
+      ],
+      "condition": "Public deck: LI not interacting with areaid.ce."
+    },
+    "li.1a": {
+      "description": "LI special-cell width",
+      "layers": [
+        "li1"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um"
+        }
+      ],
+      "condition": "Published rule: only cells matching s8rf2_xcmvpp_hd5_*; not a general periphery rule."
+    },
+    "li.3a": {
+      "description": "LI special-cell spacing",
+      "layers": [
+        "li1"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um"
+        }
+      ],
+      "condition": "Published rule: only cells matching s8rf2_xcmvpp_hd5_*; not a general periphery rule."
+    },
+    "li.2": {
+      "description": "Maximum LI length-to-width ratio without licon or mcon",
+      "layers": [
+        "li1",
+        "licon1",
+        "mcon"
+      ],
+      "constraints": [
+        {
+          "quantity": "length_to_width_ratio",
+          "operator": "<=",
+          "value": 10,
+          "unit": "dimensionless"
+        }
+      ],
+      "condition": "Published rule, marked NC; not confirmed as an executable check in local deck."
+    },
+    "li.7": {
+      "description": "LI core spacing in public KLayout deck",
+      "layers": [
+        "li1"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout category: LI inside areaid.ce. Published li.7 instead describes LI resistor width; installed deck must resolve this collision."
+    },
+    "li.8": {
+      "description": "LI core width in public KLayout deck",
+      "layers": [
+        "li1"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.14,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout category: LI inside areaid.ce; verify installed deck."
+    },
+    "ct.1": {
+      "description": "Non-ring Mcon must be rectangular",
+      "layers": [
+        "mcon"
+      ],
+      "constraints": [
+        {
+          "quantity": "rectangular",
+          "operator": "==",
+          "value": true,
+          "unit": "boolean"
+        }
+      ],
+      "condition": "Public deck rectangularity check; published ct.1 defines 0.17 um dimensions, implemented as separate subchecks."
+    },
+    "ct.1_a": {
+      "description": "Minimum Mcon width",
+      "layers": [
+        "mcon"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.17,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public deck: rectangular Mcon outside areaid.ce.",
+      "parent_rule": "ct.1"
+    },
+    "ct.1_b": {
+      "description": "Maximum Mcon length",
+      "layers": [
+        "mcon"
+      ],
+      "constraints": [
+        {
+          "quantity": "length",
+          "operator": "<=",
+          "value": 0.17,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public deck: rectangular Mcon outside areaid.ce.",
+      "parent_rule": "ct.1"
+    },
+    "ct.2": {
+      "description": "Mcon spacing",
+      "layers": [
+        "mcon"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.19,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public deck; ordinary Mcon spacing."
+    },
+    "ct.4": {
+      "description": "Complete LI coverage of Mcon",
+      "layers": [
+        "li1",
+        "mcon"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public deck: Mcon outside areaid.ce must not protrude outside LI; zero is complete coverage, not permission for an uncovered contact."
+    },
+    "via.4a_a": {
+      "description": "Complete met1 coverage of via",
+      "layers": [
+        "met1",
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "0.15 um Via1; public KLayout subcheck requires complete coverage; separate from positive enclosure margin.",
+      "parent_rule": "via.4a"
+    },
+    "m2.4_a": {
+      "description": "Complete met2 coverage of via",
+      "layers": [
+        "met2",
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "Via1 in periphery; public KLayout subcheck requires complete coverage; separate from positive enclosure margin.",
+      "parent_rule": "m2.4"
+    },
+    "via2.4_a": {
+      "description": "Complete met2 coverage of via2",
+      "layers": [
+        "met2",
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "Via2; public KLayout subcheck requires complete coverage; separate from positive enclosure margin.",
+      "parent_rule": "via2.4"
+    },
+    "m3.4_a": {
+      "description": "Complete met3 coverage of via2",
+      "layers": [
+        "met3",
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "Via2; public KLayout subcheck requires complete coverage; separate from positive enclosure margin.",
+      "parent_rule": "m3.4"
+    },
+    "via3.4": {
+      "description": "met3 minimum enclosure of via3",
+      "layers": [
+        "met3",
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.06,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; ordinary applicable geometry, confirm local deck."
+    },
+    "via3.4_a": {
+      "description": "Complete met3 coverage of via3",
+      "layers": [
+        "met3",
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "Non-ring Via3; public KLayout subcheck requires complete coverage; separate from positive enclosure margin.",
+      "parent_rule": "via3.4"
+    },
+    "m4.3": {
+      "description": "met4 minimum enclosure of via3",
+      "layers": [
+        "met4",
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.065,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; ordinary applicable geometry, confirm local deck."
+    },
+    "m4.3_a": {
+      "description": "Complete met4 coverage of via3",
+      "layers": [
+        "met4",
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "Via3; public KLayout subcheck requires complete coverage; separate from positive enclosure margin.",
+      "parent_rule": "m4.3"
+    },
+    "via4.4": {
+      "description": "met4 minimum enclosure of via4",
+      "layers": [
+        "met4",
+        "via4"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.19,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; ordinary applicable geometry, confirm local deck."
+    },
+    "via4.4_a": {
+      "description": "Complete met4 coverage of via4",
+      "layers": [
+        "met4",
+        "via4"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "Via4; public KLayout subcheck requires complete coverage; separate from positive enclosure margin.",
+      "parent_rule": "via4.4"
+    },
+    "m5.3": {
+      "description": "met5 minimum enclosure of via4",
+      "layers": [
+        "met5",
+        "via4"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0.31,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; ordinary applicable geometry, confirm local deck."
+    },
+    "m5.3_a": {
+      "description": "Complete met5 coverage of via4",
+      "layers": [
+        "met5",
+        "via4"
+      ],
+      "constraints": [
+        {
+          "quantity": "enclosure",
+          "operator": ">=",
+          "value": 0,
+          "unit": "um"
+        }
+      ],
+      "condition": "Via4; public KLayout subcheck requires complete coverage; separate from positive enclosure margin.",
+      "parent_rule": "m5.3"
+    },
+    "via.1a_a": {
+      "description": "Minimum via width",
+      "layers": [
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.15,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: outside moduleCut.",
+      "parent_rule": "via.1a"
+    },
+    "via.1a_b": {
+      "description": "Maximum via length",
+      "layers": [
+        "via"
+      ],
+      "constraints": [
+        {
+          "quantity": "length",
+          "operator": "<=",
+          "value": 0.15,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: applicable rectangular vias; verify exceptions.",
+      "parent_rule": "via.1a"
+    },
+    "via2.1a_a": {
+      "description": "Minimum via2 width",
+      "layers": [
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.2,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: outside moduleCut.",
+      "parent_rule": "via2.1a"
+    },
+    "via2.1a_b": {
+      "description": "Maximum via2 length",
+      "layers": [
+        "via2"
+      ],
+      "constraints": [
+        {
+          "quantity": "length",
+          "operator": "<=",
+          "value": 0.2,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: applicable rectangular vias; verify exceptions.",
+      "parent_rule": "via2.1a"
+    },
+    "via3.1": {
+      "description": "via3 rectangularity",
+      "layers": [
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "rectangular",
+          "operator": "==",
+          "value": true,
+          "unit": "boolean"
+        }
+      ],
+      "condition": "Public KLayout report: outside moduleCut."
+    },
+    "via3.1_a": {
+      "description": "Minimum via3 width",
+      "layers": [
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.2,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: outside moduleCut.",
+      "parent_rule": "via3.1"
+    },
+    "via3.1_b": {
+      "description": "Maximum via3 length",
+      "layers": [
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "length",
+          "operator": "<=",
+          "value": 0.2,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: applicable rectangular vias; verify exceptions.",
+      "parent_rule": "via3.1"
+    },
+    "via4.1": {
+      "description": "via4 rectangularity",
+      "layers": [
+        "via4"
+      ],
+      "constraints": [
+        {
+          "quantity": "rectangular",
+          "operator": "==",
+          "value": true,
+          "unit": "boolean"
+        }
+      ],
+      "condition": "Public KLayout report: outside moduleCut."
+    },
+    "via4.1_a": {
+      "description": "Minimum via4 width",
+      "layers": [
+        "via4"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.8,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: outside moduleCut.",
+      "parent_rule": "via4.1"
+    },
+    "via4.1_b": {
+      "description": "Maximum via4 length",
+      "layers": [
+        "via4"
+      ],
+      "constraints": [
+        {
+          "quantity": "length",
+          "operator": "<=",
+          "value": 0.8,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: applicable rectangular vias; verify exceptions.",
+      "parent_rule": "via4.1"
+    },
+    "m1.3ab": {
+      "description": "met1 large-metal spacing (combined deck category)",
+      "layers": [
+        "met1"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.28,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: applicable 3 um large-metal spacing check; not ordinary spacing."
+    },
+    "m2.3ab": {
+      "description": "met2 large-metal spacing (combined deck category)",
+      "layers": [
+        "met2"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.28,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: applicable 3 um large-metal spacing check; not ordinary spacing."
+    },
+    "m3.3cd": {
+      "description": "met3 large-metal spacing (combined deck category)",
+      "layers": [
+        "met3"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.4,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: applicable 3 um large-metal spacing check; not ordinary spacing."
+    },
+    "m4.5ab": {
+      "description": "met4 large-metal spacing (combined deck category)",
+      "layers": [
+        "met4"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.4,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report: applicable 3 um large-metal spacing check; not ordinary spacing."
+    },
+    "m4.1": {
+      "description": "met4 minimum width",
+      "layers": [
+        "met4"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 0.3,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; verify exceptions in local deck."
+    },
+    "m4.2": {
+      "description": "met4 minimum spacing",
+      "layers": [
+        "met4"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.3,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; verify exceptions in local deck."
+    },
+    "m4.4a": {
+      "description": "met4 minimum area",
+      "layers": [
+        "met4"
+      ],
+      "constraints": [
+        {
+          "quantity": "area",
+          "operator": ">=",
+          "value": 0.24,
+          "unit": "um^2"
+        }
+      ],
+      "condition": "Public KLayout report; verify exceptions in local deck."
+    },
+    "m5.1": {
+      "description": "met5 minimum width",
+      "layers": [
+        "met5"
+      ],
+      "constraints": [
+        {
+          "quantity": "width",
+          "operator": ">=",
+          "value": 1.6,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; verify exceptions in local deck."
+    },
+    "m5.2": {
+      "description": "met5 minimum spacing",
+      "layers": [
+        "met5"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 1.6,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; verify exceptions in local deck."
+    },
+    "m5.4": {
+      "description": "met5 minimum area",
+      "layers": [
+        "met5"
+      ],
+      "constraints": [
+        {
+          "quantity": "area",
+          "operator": ">=",
+          "value": 4.0,
+          "unit": "um^2"
+        }
+      ],
+      "condition": "Public KLayout report; verify exceptions in local deck."
+    },
+    "via3.2": {
+      "description": "via3 minimum spacing",
+      "layers": [
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.2,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; verify exceptions in local deck."
+    },
+    "via4.2": {
+      "description": "via4 minimum spacing",
+      "layers": [
+        "via4"
+      ],
+      "constraints": [
+        {
+          "quantity": "spacing",
+          "operator": ">=",
+          "value": 0.8,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; verify exceptions in local deck."
+    },
+    "via3.5": {
+      "description": "M3 adjacent-side Via3 enclosure",
+      "layers": [
+        "met3",
+        "via3"
+      ],
+      "constraints": [
+        {
+          "quantity": "adjacent_side_enclosure",
+          "operator": ">=",
+          "value": 0.09,
+          "unit": "um"
+        }
+      ],
+      "condition": "Public KLayout report; verify local deck."
+    }
+  }
+}
