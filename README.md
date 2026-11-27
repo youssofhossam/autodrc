@@ -20,12 +20,6 @@ The project aims to identify violation patterns, analyze their root causes, sugg
 5. Re-run verification to evaluate the results.
 6. Keep successful repairs and roll back unsuccessful changes.
 
-## Implementation
-
-The desktop agent that drives KLayout through MCP lives in
-[`drc-harness/`](drc-harness/). See its [README](drc-harness/README.md) for
-installation and usage.
-
 ## Technology Stack
 
 The technology stack is under development and will be finalized as the project progresses.
@@ -39,4 +33,3 @@ This project is part of a graduation project exploring AI-assisted debugging and
 ## Contributors
 
 Developed by the AutoDRC project team.
-
