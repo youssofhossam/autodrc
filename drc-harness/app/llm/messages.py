@@ -38,9 +38,34 @@ class Part:
     thought: bool = False
 
 
+@dataclass(frozen=True)
+class TokenUsage:
+    """Token counts reported by one model request."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    def __add__(self, other: object) -> TokenUsage:
+        if not isinstance(other, TokenUsage):
+            return NotImplemented
+        return TokenUsage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+        )
+
+    def __bool__(self) -> bool:
+        return bool(self.input_tokens or self.output_tokens)
+
+
 @dataclass
 class Content:
     """One conversation turn. ``role`` is ``"user"`` or ``"model"``."""
 
     role: str
     parts: list[Part] = field(default_factory=list)
+    # Usage reported by the provider for this model turn, when available.
+    usage: TokenUsage | None = None

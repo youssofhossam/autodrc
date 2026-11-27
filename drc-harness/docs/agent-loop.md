@@ -15,6 +15,7 @@ read the project instructions (AGENTS.md) once for this turn
 repeat up to MAX_TOOL_ITERATIONS times:
     ask the model with the full history + tool declarations
     append the model turn to history verbatim
+    add the response's token usage to the turn totals
 
     if there are no function calls:
         return the final text (error if there is also no text)
@@ -53,6 +54,14 @@ forever, not a per-task limit.
 When the budget is exhausted, the GUI asks whether to continue; agreeing grants
 another `MAX_TOOL_ITERATIONS` steps. Without a continue callback (tests, batch
 use) the limit is hard and the turn raises `IterationLimitError`.
+
+## Token usage
+
+OpenAI-compatible completions report usage per request. The client stores it on
+the model `Content`, and the controller sums it across every request in a turn.
+When the turn ends — normally, by error, or by interruption — the controller
+logs the per-request counts and the turn totals, then emits a `UsageEvent` so
+the GUI can show `input in · output out` beside the assistant reply.
 
 ## Conversation history
 

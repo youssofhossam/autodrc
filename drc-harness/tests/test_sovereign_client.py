@@ -97,6 +97,44 @@ async def test_text_completion_is_converted() -> None:
 
 
 @pytest.mark.asyncio
+async def test_token_usage_is_captured() -> None:
+    completion = _completion(content="hello")
+    completion.usage = SimpleNamespace(
+        prompt_tokens=12, completion_tokens=3, total_tokens=15
+    )
+    client, _ = _make_client(completion)
+
+    response = await client.generate([_user("hi")], client.build_tools([]))
+
+    assert response.usage is not None
+    assert response.usage.input_tokens == 12
+    assert response.usage.output_tokens == 3
+    assert response.usage.total_tokens == 15
+
+
+@pytest.mark.asyncio
+async def test_responses_style_token_usage_is_accepted() -> None:
+    completion = _completion(content="hello")
+    completion.usage = SimpleNamespace(input_tokens=7, output_tokens=2)
+    client, _ = _make_client(completion)
+
+    response = await client.generate([_user("hi")], client.build_tools([]))
+
+    assert response.usage is not None
+    assert response.usage.input_tokens == 7
+    assert response.usage.output_tokens == 2
+
+
+@pytest.mark.asyncio
+async def test_missing_token_usage_is_tolerated() -> None:
+    client, _ = _make_client(_completion(content="hello"))
+
+    response = await client.generate([_user("hi")], client.build_tools([]))
+
+    assert response.usage is None
+
+
+@pytest.mark.asyncio
 async def test_tools_use_raw_mcp_json_schema() -> None:
     schema = {
         "type": "object",

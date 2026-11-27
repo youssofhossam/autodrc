@@ -23,7 +23,7 @@ from openai import (
     OpenAIError,
 )
 
-from app.llm.messages import Content, FunctionCall, Part
+from app.llm.messages import Content, FunctionCall, Part, TokenUsage
 from app.llm.schema import ToolSet, build_tool_set
 from app.mcp_client.client import MCPTool
 
@@ -213,10 +213,46 @@ class OpenAICompatClient:
                 f"{self.provider_name} returned an empty response{suffix}."
             )
 
-        return Content(role="model", parts=parts)
+        return Content(
+            role="model",
+            parts=parts,
+            usage=_usage_from_completion(completion),
+        )
 
     async def aclose(self) -> None:
         await self._client.close()
+
+
+def _usage_from_completion(completion: Any) -> TokenUsage | None:
+    """Read token usage from an OpenAI-compatible completion.
+
+    Chat completions report ``prompt_tokens``/``completion_tokens``; some
+    compatible endpoints use the Responses-style ``input_tokens``/
+    ``output_tokens`` names. Accept either and ignore missing counts.
+    """
+
+    usage = getattr(completion, "usage", None)
+    if usage is None:
+        return None
+
+    input_tokens = _token_count(
+        getattr(usage, "prompt_tokens", None),
+        getattr(usage, "input_tokens", None),
+    )
+    output_tokens = _token_count(
+        getattr(usage, "completion_tokens", None),
+        getattr(usage, "output_tokens", None),
+    )
+    if input_tokens == 0 and output_tokens == 0:
+        return None
+    return TokenUsage(input_tokens=input_tokens, output_tokens=output_tokens)
+
+
+def _token_count(*values: Any) -> int:
+    for value in values:
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return 0
 
 
 def _tool_parameters(schema: Mapping[str, Any]) -> dict[str, Any]:

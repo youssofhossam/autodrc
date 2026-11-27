@@ -17,8 +17,15 @@ from app.agent.events import (
     StatusEvent,
     ToolCallEvent,
     ToolResultEvent,
+    UsageEvent,
 )
-from app.llm.messages import Content, FunctionCall, FunctionResponse, Part
+from app.llm.messages import (
+    Content,
+    FunctionCall,
+    FunctionResponse,
+    Part,
+    TokenUsage,
+)
 from app.llm.schema import ToolSet
 from app.mcp_client.client import MCPTool, ToolResult
 
@@ -283,45 +290,99 @@ class AgentController:
 
         steps = 0
         budget = self._max_iterations
-        while True:
-            while steps < budget:
-                steps += 1
-                emit(StatusEvent(f"Thinking (step {steps}/{budget})..."))
-                response = await self._llm.generate(
-                    self._contents, tool_set, system_instruction
-                )
-                self._contents.append(response)
-
-                calls, text_parts = _parts_from_content(response)
-                if text_parts:
-                    emit(AssistantEvent("\n".join(text_parts)))
-
-                if not calls:
-                    final_text = "\n".join(text_parts).strip()
-                    if not final_text:
-                        raise AgentError(
-                            "The model returned neither text nor a function call."
+        usage = TokenUsage()
+        model_calls = 0
+        try:
+            while True:
+                while steps < budget:
+                    steps += 1
+                    emit(StatusEvent(f"Thinking (step {steps}/{budget})..."))
+                    response = await self._llm.generate(
+                        self._contents, tool_set, system_instruction
+                    )
+                    self._contents.append(response)
+                    model_calls += 1
+                    if response.usage:
+                        usage = usage + response.usage
+                        logger.info(
+                            "Model response %d usage (%s): input_tokens=%d "
+                            "output_tokens=%d total_tokens=%d "
+                            "(turn so far: input_tokens=%d output_tokens=%d)",
+                            model_calls,
+                            self.model or "unknown",
+                            response.usage.input_tokens,
+                            response.usage.output_tokens,
+                            response.usage.total_tokens,
+                            usage.input_tokens,
+                            usage.output_tokens,
                         )
-                    return final_text
 
-                function_responses: list[Part] = []
-                for call in calls:
-                    function_responses.append(
-                        await self._handle_function_call(call, tool_set, emit)
+                    calls, text_parts = _parts_from_content(response)
+                    if text_parts:
+                        emit(AssistantEvent("\n".join(text_parts)))
+
+                    if not calls:
+                        final_text = "\n".join(text_parts).strip()
+                        if not final_text:
+                            raise AgentError(
+                                "The model returned neither text nor a function call."
+                            )
+                        return final_text
+
+                    function_responses: list[Part] = []
+                    for call in calls:
+                        function_responses.append(
+                            await self._handle_function_call(call, tool_set, emit)
+                        )
+
+                    # Function responses go back as a user-role turn. The model
+                    # turn above was appended verbatim, preserving function calls.
+                    self._contents.append(
+                        Content(role="user", parts=function_responses)
                     )
 
-                # Function responses go back as a user-role turn. The model
-                # turn above was appended verbatim, preserving function calls.
-                self._contents.append(
-                    Content(role="user", parts=function_responses)
-                )
+                if not await self._ask_continue(steps):
+                    raise IterationLimitError(
+                        f"Stopped after {steps} model requests because the model "
+                        "kept requesting tools."
+                    )
+                budget += self._max_iterations
+        finally:
+            self._report_turn_usage(emit, usage, model_calls)
 
-            if not await self._ask_continue(steps):
-                raise IterationLimitError(
-                    f"Stopped after {steps} model requests because the model "
-                    "kept requesting tools."
-                )
-            budget += self._max_iterations
+    def _report_turn_usage(
+        self,
+        emit: Callable[[AgentEvent], None],
+        usage: TokenUsage,
+        model_calls: int,
+    ) -> None:
+        """Log and publish the token usage for a finished or interrupted turn."""
+
+        if model_calls == 0:
+            return
+        if usage:
+            logger.info(
+                "Turn usage (%s): input_tokens=%d output_tokens=%d "
+                "total_tokens=%d model_calls=%d",
+                self.model or "unknown",
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.total_tokens,
+                model_calls,
+            )
+        else:
+            logger.info(
+                "Turn finished after %d model call(s); the provider reported no "
+                "token usage.",
+                model_calls,
+            )
+        emit(
+            UsageEvent(
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                model_calls=model_calls,
+            )
+        )
 
     async def _handle_function_call(
         self,

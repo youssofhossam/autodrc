@@ -46,4 +46,19 @@ class ToolResultEvent:
     is_error: bool = False
 
 
-AgentEvent = StatusEvent | AssistantEvent | ToolCallEvent | ToolResultEvent
+@dataclass(frozen=True)
+class UsageEvent:
+    """Token usage accumulated over one complete agent turn."""
+
+    input_tokens: int
+    output_tokens: int
+    model_calls: int = 0
+
+
+AgentEvent = (
+    StatusEvent
+    | AssistantEvent
+    | ToolCallEvent
+    | ToolResultEvent
+    | UsageEvent
+)

@@ -29,6 +29,7 @@ from app.agent.events import (
     StatusEvent,
     ToolCallEvent,
     ToolResultEvent,
+    UsageEvent,
 )
 from app.gui.bridge import AgentBridge, ConfirmationRequest, ContinueRequest
 from app.gui.chat_view import ChatView, ElidedLabel
@@ -577,6 +578,38 @@ class ChatWindow(QMainWindow):
                 self._set_status(f"Tool failed: {event.name}", "warning")
             else:
                 self._set_status("Analyzing tool result…", "busy")
+            return
+
+        if isinstance(event, UsageEvent):
+            self._record_turn_usage(event, conversation)
+            return
+
+    def _record_turn_usage(
+        self, event: UsageEvent, conversation: Conversation
+    ) -> None:
+        """Attach the turn's token counts to its assistant message."""
+
+        if event.input_tokens <= 0 and event.output_tokens <= 0:
+            return
+
+        item = self._current_assistant_item
+        if item is not None:
+            item.input_tokens = event.input_tokens
+            item.output_tokens = event.output_tokens
+            if self._current_assistant is not None:
+                self._current_assistant.set_usage(
+                    event.input_tokens, event.output_tokens
+                )
+            return
+
+        # The turn produced no assistant text (failed or interrupted). Keep the
+        # usage visible in the transcript anyway.
+        text = (
+            f"Tokens used — input: {event.input_tokens:,} · "
+            f"output: {event.output_tokens:,}"
+        )
+        conversation.items.append(MessageItem(kind="system", text=text))
+        self._chat.add_system(text)
 
     def _on_turn_cancelled(self) -> None:
         if self._closing:

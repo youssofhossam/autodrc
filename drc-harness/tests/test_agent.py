@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 import pytest
 
@@ -10,9 +11,10 @@ from app.agent.events import (
     StatusEvent,
     ToolCallEvent,
     ToolResultEvent,
+    UsageEvent,
 )
 from app.instructions import system_instruction_provider
-from app.llm.messages import Content, FunctionResponse
+from app.llm.messages import Content, FunctionResponse, Part, TokenUsage
 from app.mcp_client.client import MCPConnectionError, ToolResult
 from tests.conftest import (
     FakeMCP,
@@ -90,6 +92,33 @@ async def test_single_tool_invocation() -> None:
         and not event.is_error
         for event in events
     )
+
+
+@pytest.mark.asyncio
+async def test_turn_token_usage_is_aggregated_and_logged(caplog) -> None:
+    first = tool_call_response(
+        function_call("echo", {"text": "hello"}, call_id="call-1")
+    )
+    first.usage = TokenUsage(input_tokens=100, output_tokens=20)
+    second = text_response("The tool said hello.")
+    second.usage = TokenUsage(input_tokens=250, output_tokens=30)
+    llm = ScriptedLLM([first, second])
+    agent = AgentController(llm, FakeMCP())
+    events = []
+
+    with caplog.at_level(logging.INFO, logger="app.agent.controller"):
+        answer = await agent.send_message("Use the echo tool", events.append)
+
+    assert answer == "The tool said hello."
+    usage_events = [event for event in events if isinstance(event, UsageEvent)]
+    assert len(usage_events) == 1
+    usage = usage_events[0]
+    assert usage.input_tokens == 350
+    assert usage.output_tokens == 50
+    assert usage.model_calls == 2
+    assert "Model response 1 usage" in caplog.text
+    assert "Turn usage" in caplog.text
+    assert "input_tokens=350 output_tokens=50" in caplog.text
 
 
 @pytest.mark.asyncio

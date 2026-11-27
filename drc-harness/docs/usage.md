@@ -5,7 +5,9 @@
 - **Sidebar** — conversation history, sorted newest first. Create, select,
   rename, and delete conversations from the list or its context menu.
 - **Chat area** — distinct user bubbles, assistant Markdown (headings, lists,
-  tables, links, syntax-highlighted code), and inline error cards.
+  tables, links, syntax-highlighted code), and inline error cards. Each
+  assistant reply shows the turn's input and output token counts next to the
+  model name (hover for the total).
 - **Composer** — multiline, auto-growing input. **Enter** sends;
   **Shift+Enter** inserts a newline. Send is disabled while a turn is running;
   its place is taken by a **Stop** button that interrupts the assistant
@@ -84,7 +86,9 @@ ${XDG_STATE_HOME:-~/.local/state}/autodrc/app.log
 ```
 
 The file rotates at 2 MB with three backups, and the level is controlled by
-`LOG_LEVEL`. Credentials are never written there.
+`LOG_LEVEL`. Credentials are never written there. At `INFO`, the log records
+the token usage of every model request and the input/output totals for each
+completed turn.
 
 ---
 

@@ -29,6 +29,9 @@ class MessageItem:
     kind: MessageKind
     text: str
     title: str = ""
+    # Token usage for the turn that produced this assistant message.
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 @dataclass

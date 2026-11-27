@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtCore import QSettings
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QLabel
 
 from app.agent.events import (
     AgentEvent,
@@ -19,10 +19,11 @@ from app.agent.events import (
     StatusEvent,
     ToolCallEvent,
     ToolResultEvent,
+    UsageEvent,
 )
 from app.gui.bridge import AgentBridge, ContinueRequest
 from app.gui.dialogs import SettingsDialog
-from app.gui.models import AppInfo, SettingsResult
+from app.gui.models import AppInfo, MessageItem, SettingsResult
 from app.gui.theme import apply_theme
 from app.gui.window import ChatWindow
 
@@ -73,6 +74,7 @@ class FakeAgent:
         emit(StatusEvent("Thinking (step 2/2)..."))
         await asyncio.sleep(0.02)
         emit(AssistantEvent("There are three files."))
+        emit(UsageEvent(input_tokens=120, output_tokens=30, model_calls=2))
         answer = "There are three files."
         self.history = [text, answer]
         return answer
@@ -198,6 +200,39 @@ def test_window_connects_and_runs_a_turn_with_tool_activity(
     tool_item = conversation.items[2]
     assert tool_item.result.startswith("a.txt")
     assert tool_item.server == "filesystem"
+
+
+def test_turn_token_usage_is_shown_on_the_assistant_message(
+    qapp: QApplication, window
+) -> None:
+    win, agent = window
+    assert _wait_for(qapp, lambda: agent.started >= 1)
+
+    win._send_message("How many files are here?")
+    assert _wait_for(qapp, lambda: not win._busy)
+
+    conversation = win._active_conversation()
+    assert conversation is not None
+    assistant_items = [
+        item
+        for item in conversation.items
+        if isinstance(item, MessageItem) and item.kind == "assistant"
+    ]
+    assert assistant_items
+    final = assistant_items[-1]
+    assert final.input_tokens == 120
+    assert final.output_tokens == 30
+    assert win._current_assistant is not None
+    assert win._current_assistant.usage_label.text() == "120 in · 30 out"
+
+    # Switching conversations rebuilds the label from the saved transcript.
+    win._new_chat()
+    win._select_conversation(conversation.id)
+    assert win._current_assistant is None
+    assert any(
+        "120 in · 30 out" in label.text()
+        for label in win._chat.findChildren(QLabel)
+    )
 
 
 def test_new_chat_and_restore_preserve_transcript(

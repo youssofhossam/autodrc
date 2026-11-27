@@ -194,6 +194,11 @@ class AssistantMessage(QWidget):
             model_label = QLabel(model)
             model_label.setObjectName("AssistantMetaDetail")
             header.addWidget(model_label)
+
+        self.usage_label = QLabel()
+        self.usage_label.setObjectName("AssistantMetaDetail")
+        self.usage_label.hide()
+        header.addWidget(self.usage_label)
         header.addStretch(1)
 
         self.copy_button = QToolButton()
@@ -219,6 +224,22 @@ class AssistantMessage(QWidget):
     def append_text(self, text: str) -> None:
         combined = f"{self._text}\n\n{text}".strip() if self._text else text
         self.set_text(combined)
+
+    def set_usage(self, input_tokens: int, output_tokens: int) -> None:
+        """Show the token counts for the turn that produced this message."""
+
+        if input_tokens <= 0 and output_tokens <= 0:
+            return
+        self.usage_label.setText(
+            f"{input_tokens:,} in · {output_tokens:,} out"
+        )
+        self.usage_label.setToolTip(
+            "Tokens used this turn\n"
+            f"Input: {input_tokens:,}\n"
+            f"Output: {output_tokens:,}\n"
+            f"Total: {input_tokens + output_tokens:,}"
+        )
+        self.usage_label.show()
 
     def copy_text(self) -> None:
         QApplication.clipboard().setText(self._text)
@@ -672,8 +693,16 @@ class ChatView(QStackedWidget):
         self._update_user_widths()
         return widget
 
-    def add_assistant(self, text: str = "", *, model: str = "") -> AssistantMessage:
+    def add_assistant(
+        self,
+        text: str = "",
+        *,
+        model: str = "",
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+    ) -> AssistantMessage:
         widget = AssistantMessage(text, model=model)
+        widget.set_usage(input_tokens, output_tokens)
         self._insert(widget)
         return widget
 
@@ -749,7 +778,11 @@ class ChatView(QStackedWidget):
                 if item.kind == "user":
                     self.add_user(item.text)
                 elif item.kind == "assistant":
-                    self.add_assistant(item.text)
+                    self.add_assistant(
+                        item.text,
+                        input_tokens=item.input_tokens,
+                        output_tokens=item.output_tokens,
+                    )
                 elif item.kind == "error":
                     self.add_error(item.title or "Error", item.text)
                 else:
