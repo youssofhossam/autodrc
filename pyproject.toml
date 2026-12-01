@@ -11,6 +11,8 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "jsonschema>=4.26.0",
+    "klayout-klink>=0.7.0",
+    "openai>=3.60.0",
     "python-dotenv>=1.2.4",
 ]
 

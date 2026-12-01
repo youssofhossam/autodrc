@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from uuid import uuid4
 
-from tools import call
+from autodrc.tools import call
 
 MAX_DECK_BYTES = 1024 * 1024 - 2048
 MAX_DRC_MARKERS_FOR_LLM = 100
@@ -22,6 +22,7 @@ def configure_deck(path):
     """Set the trusted path once from the operator's .env / CLI, not the model."""
     global DRC_DECK_PATH
     DRC_DECK_PATH = Path(path).expanduser().resolve() if path else None
+
 
 def full_deck_code(deck_path):
     """Build ONLY a short DRC runner with a path to the trusted deck.
@@ -188,10 +189,7 @@ def marker_report(report_path, summary):
 
         points = []
         for value in geometry:
-            points.extend(
-                (float(x), float(y))
-                for x, y in _COORD.findall(value)
-            )
+            points.extend((float(x), float(y)) for x, y in _COORD.findall(value))
 
         bbox = (
             [
@@ -204,21 +202,23 @@ def marker_report(report_path, summary):
             else None
         )
 
-        result.append({
-            "index": index,
-            "category": category,
-            "description": descriptions.get(
-                category, descriptions.get(_category_lookup_key(category), "")
-            ),
-            "cell": (item.findtext("cell") or "").strip(),
-            "geometry_values": geometry,
-            "bbox_um": bbox,
-            "messages": [
-                value.split(":", 1)[1].strip()
-                for value in raw_values
-                if value.lower().startswith("text:")
-            ],
-        })
+        result.append(
+            {
+                "index": index,
+                "category": category,
+                "description": descriptions.get(
+                    category, descriptions.get(_category_lookup_key(category), "")
+                ),
+                "cell": (item.findtext("cell") or "").strip(),
+                "geometry_values": geometry,
+                "bbox_um": bbox,
+                "messages": [
+                    value.split(":", 1)[1].strip()
+                    for value in raw_values
+                    if value.lower().startswith("text:")
+                ],
+            }
+        )
 
     return {
         "total_marker_items": len(items),
@@ -228,7 +228,6 @@ def marker_report(report_path, summary):
         "coordinate_reference": "marker-associated cell (not automatically top cell)",
         "markers": result,
     }
-
 
 
 async def run_full_drc(session, run_directory, stats):
@@ -258,13 +257,17 @@ async def run_full_drc(session, run_directory, stats):
     reports.mkdir(parents=True, exist_ok=True)
     report_path = reports / f"sky130_{uuid4().hex[:12]}.lyrdb"
 
-    result = await call(session, "drc.run", {
-        "code": code,
-        "output_rdb": str(report_path),
-        "result_mode": "summary",
-        "stdout_limit": 8192,
-        "stderr_limit": 8192,
-    })
+    result = await call(
+        session,
+        "drc.run",
+        {
+            "code": code,
+            "output_rdb": str(report_path),
+            "result_mode": "summary",
+            "stdout_limit": 8192,
+            "stderr_limit": 8192,
+        },
+    )
     # KLink reports Ruby/DRC runtime failures in 'exception' even when
     # the MCP transport itself returned successfully. Never mistake one
     # of these failures for a zero-violation DRC run.
@@ -275,7 +278,9 @@ async def run_full_drc(session, run_directory, stats):
     if not isinstance(summary, dict) or type(summary.get("total_items")) is not int:
         raise RuntimeError("DRC summary invalid; cannot infer that layout is clean")
     if summary["total_items"] < 0 or not report_path.is_file():
-        raise RuntimeError("DRC report missing or invalid; cannot infer zero violations")
+        raise RuntimeError(
+            "DRC report missing or invalid; cannot infer zero violations"
+        )
     markers = marker_report(report_path, summary)
 
     count = summary["total_items"]

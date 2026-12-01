@@ -1,0 +1,36 @@
+[project]
+name = "autodrc"
+version = "0.1.0"
+description = "An agentic system designed to assist with debugging and repairing Design Rule Check (DRC) violations in analog IC layouts"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "jsonschema>=4.20,<5",
+    "mcp>=1.0,<2",
+    "openai>=1,<2",
+    "pyside6>=6.6,<7",
+    "python-dotenv>=1.0,<2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+[project.scripts]
+autodrc = "app.main:main"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+module-root = ""
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]

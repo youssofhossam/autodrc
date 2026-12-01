@@ -10,6 +10,16 @@ __pycache__/
 # Python
 __pycache__/
 *.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+
+# Local configuration and secrets
+mcp_servers.json
+.ruff_cache/
+.klink/
+observations.md
 
 # sky130 PDK - 1.1 GB, install separately (e.g. volare / ciel / OpenPDK)
 verification_setup/tools/pdk/

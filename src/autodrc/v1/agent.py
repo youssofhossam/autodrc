@@ -19,11 +19,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-import drc
-import pdk_knowledge
-import tools
+from autodrc import drc, pdk_knowledge, tools
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 MODEL = "deepseek-v4-flash"
 BASE_URL = "https://backend.sovereigneg.com/v1"
 LOG_FILE = ROOT / "deepseek_20tools.txt"
