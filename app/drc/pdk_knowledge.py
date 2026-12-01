@@ -16,7 +16,7 @@ def load_knowledge(path):
     raw = path.read_bytes()
     data = json.loads(raw)
     if not isinstance(data, dict) or data.get("schema_version") != 1:
-        raise ValueError("Unsupported PDK knowledge schema (expected version 1)")
+        raise ValueError("Unsupported PDK knowledge schema")
 
     # Validate the minimal contract shared by all PDK knowledge files.
     for field in ("pdk", "scope", "reference_status"):

@@ -17,7 +17,7 @@ so no display and no running KLayout are required.
 | Configuration and MCP connection failure | `tests/test_config.py` |
 | GUI turn with tool activity | `tests/test_gui.py` |
 | Markdown escaping and link schemes | `tests/test_markdown.py` |
-| V1 tool allowlist and validation | `tests/test_drc_tools.py` |
+| Tool allowlist and validation | `tests/test_drc_tools.py` |
 | PDK loading and rule selection | `tests/test_drc_knowledge.py` |
 | Trusted deck wrapper and `.lyrdb` parsing | `tests/test_drc_deck.py` |
 | Working copy, budgets, DRC gating, finalization | `tests/test_drc_policy.py` |

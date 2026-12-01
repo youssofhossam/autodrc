@@ -1,4 +1,4 @@
-"""The GUI-facing DRC agent: one controller loop plus V1 finalization."""
+"""The GUI-facing DRC agent: one controller loop plus DRC finalization."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class DrcAgent:
                 )
                 result = await self._policy.finalize(answer)
         except (IterationLimitError, DrcBudgetError) as exc:
-            # V1 reported STOPPED_NO_REPAIR when its request budget ran out.
+            # Report STOPPED_NO_REPAIR when the request budget runs out.
             # Do not try to send a reminder that cannot be answered.
             result = await self._policy.finalize(
                 str(exc), allow_reminder=False

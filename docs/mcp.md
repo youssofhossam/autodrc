@@ -46,8 +46,8 @@ those calls return a connection error. The chatbot reports it and passes the
 error back to the model.
 
 autodrc does not advertise the live catalog directly. `DrcToolProvider`
-verifies the 28 reviewed V1 methods, exposes synthetic tools with V1 names and
-schemas, and keeps `drc.run` and the working-copy methods private. That is a
+verifies the 28 reviewed methods, exposes synthetic tools with the reviewed
+names and schemas, and keeps `drc.run` and the working-copy methods private. That is a
 deliberate safety boundary, not a generic MCP chat client. If the reviewed
 contract is incomplete, the provider fails closed instead of exposing a
 partial catalog.
@@ -78,7 +78,7 @@ The controller keeps history as provider-neutral dataclasses (see
 every request:
 
 1. MCP tools become function definitions with their JSON Schema. In the DRC
-   application these are the synthetic V1 schemas, not the raw klink schemas.
+   application these are the synthetic reviewed schemas, not the raw klink schemas.
 2. User text becomes an OpenAI `user` message.
 3. A model turn becomes an `assistant` message with `tool_calls`.
 4. Function responses become `tool` messages keyed by `tool_call_id`.

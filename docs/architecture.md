@@ -61,14 +61,14 @@ switching. It has no DRC-specific code.
 - sets the current user prompt so `DrcPolicy` can gate full DRC;
 - delegates `start`, `send_message`, `clear`, `shutdown`, snapshots, model
   switching, confirmation, and continue callbacks to the controller;
-- after the controller returns, runs V1's Python-owned finalization;
-- may issue **one** extra controller turn solely to deliver V1's “no tool call”
+- after the controller returns, runs Python-owned DRC finalization;
+- may issue **one** extra controller turn solely to deliver the “no tool call”
   reminder. It contains no model/tool loop.
 
 `DrcToolProvider` implements the controller's `ToolProvider` protocol:
 
 - discovers live klink tools and verifies the reviewed 28-tool contract;
-- advertises only V1 names and restricted schemas;
+- advertises only the reviewed names and restricted schemas;
 - maps each advertised name back to the real MCP method;
 - adds the controller-owned `layout.save_file`, `layout.file_info`, and
   `layout.show_file` methods without advertising them to the model;

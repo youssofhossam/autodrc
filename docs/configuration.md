@@ -20,7 +20,7 @@ cp .env.example .env
 
 | Variable | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `SOVEREIGN_API_KEY` | yes | — | Key for https://backend.sovereigneg.com (falls back to `SOVEG_API_KEY`, then the V1 name `SOVEREIGNEG_API_KEY`) |
+| `SOVEREIGN_API_KEY` | yes | — | Key for https://backend.sovereigneg.com (falls back to `SOVEG_API_KEY`, then the legacy name `SOVEREIGNEG_API_KEY`) |
 | `SOVEREIGN_MODEL` | yes | — | Tool-capable Sovereign EG model name (falls back to `SOVEG_MODEL`) |
 | `SOVEREIGN_BASE_URL` | no | `https://backend.sovereigneg.com/v1` | Override the API endpoint (falls back to `SOVEG_BASE_URL`) |
 | `SKY130_DRC_DECK` | for DRC | — | Absolute path to the trusted `sky130A_mr.drc` |
@@ -33,7 +33,7 @@ cp .env.example .env
 | `MCP_CONFIG_PATH` | no | `mcp_servers.json` | Server configuration file |
 | `LOG_LEVEL` | no | `INFO` | Python logging level |
 
-The DRC backend also has fixed V1 limits: 150 API requests, 200 tool calls, 35
+The DRC backend also has fixed limits: 150 API requests, 200 tool calls, 35
 full DRC runs, 100 geometry edits/undo operations, and a 40-minute wall clock
 per turn. They are not environment variables; see [DRC workflow](drc.md).
 

@@ -1,4 +1,4 @@
-"""The reviewed V1 tool surface is preserved unchanged."""
+"""The reviewed tool surface is preserved unchanged."""
 
 from __future__ import annotations
 

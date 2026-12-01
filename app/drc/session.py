@@ -1,4 +1,4 @@
-"""V1 working-copy, budget, tab-guard and final-verification helpers."""
+"""Working-copy, budget, tab-guard and final-verification helpers."""
 
 from __future__ import annotations
 

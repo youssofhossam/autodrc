@@ -1,4 +1,4 @@
-"""The DRC system instruction carried over from the V1 agent."""
+"""The DRC system instruction."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def build_system_instruction(
     budget: dict[str, int],
     instruction: str | None = None,
 ) -> str:
-    """Append the initial budget and compact PDK context exactly as V1 did."""
+    """Append the initial budget and compact PDK context."""
 
     return (
         (instruction or DRC_SYSTEM_PROMPT)

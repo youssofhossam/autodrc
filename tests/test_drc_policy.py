@@ -1,4 +1,4 @@
-"""The V1 DRC policy is preserved around the one controller loop."""
+"""The DRC policy is preserved around the one controller loop."""
 
 from __future__ import annotations
 

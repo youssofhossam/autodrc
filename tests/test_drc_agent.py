@@ -21,7 +21,7 @@ from tests.conftest import ScriptedLLM, function_call, text_response, tool_call_
 
 
 class FakeMCP:
-    """In-memory klink server exposing the live contract for the V1 allowlist."""
+    """In-memory klink server exposing the live contract for the reviewed allowlist."""
 
     def __init__(self, invoke: Any) -> None:
         self._invoke = invoke

@@ -1,9 +1,8 @@
 # DRC workflow
 
-The DRC layer preserves the V1 agent's behavior while using the unified
-controller loop. It is implemented in `app/drc/`, alongside the pure deck,
-PDK, and tool modules `app/drc/deck.py`, `app/drc/pdk_knowledge.py`, and
-`app/drc/tools.py`.
+The DRC layer implements the DRC workflow around the unified controller loop.
+It is implemented in `app/drc/`, alongside the pure deck, PDK, and tool
+modules `app/drc/deck.py`, `app/drc/pdk_knowledge.py`, and `app/drc/tools.py`.
 
 ## Working copy
 
@@ -24,7 +23,7 @@ run rather than redirecting a write to the original layout.
 
 ## Tool allowlist
 
-The model sees exactly the 28 V1 tool names:
+The model sees exactly the 28 reviewed tool names:
 
 - 20 read/DRC tools, including the virtual `run_full_drc`;
 - 7 edit tools: `move_shapes`, `delete_shapes`, `insert_box`,

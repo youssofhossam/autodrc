@@ -50,7 +50,7 @@ and the MCP server processes requests on a single connection.
 Every outcome the model could have got wrong — unknown tool, malformed
 arguments, failed validation, denied confirmation, tool exception — becomes an
 error function response rather than an exception. The DRC provider also returns
-V1-style JSON errors with the remaining budget so the model can recover.
+structured JSON errors with the remaining budget so the model can recover.
 
 ## Where DRC fits
 
@@ -59,7 +59,7 @@ The controller calls `DrcToolProvider.list_tools()`, which:
 1. discovers the live klink catalog;
 2. verifies that every reviewed method exists and its required arguments are
    compatible;
-3. returns synthetic `MCPTool` objects named and shaped like the V1 tools.
+3. returns synthetic `MCPTool` objects named and shaped like the reviewed tools.
 
 When the model calls one of those names, `DrcToolProvider.call_tool()` routes it
 to `DrcPolicy.execute()`. The policy validates the arguments, prepares the
@@ -100,8 +100,8 @@ refund spent edits.
 
 ## System instruction
 
-The DRC system instruction is the V1 prompt, followed by the initial budget and
-the compact PDK layer map. It is built in `app/drc/prompt.py`.
+The DRC system instruction is followed by the initial budget and the compact
+PDK layer map. It is built in `app/drc/prompt.py`.
 `LLM_SYSTEM_INSTRUCTION` can override it, but the DRC workflow is designed
 around the built-in instruction.
 

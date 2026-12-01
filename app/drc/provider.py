@@ -1,4 +1,4 @@
-"""MCP tool provider for the reviewed V1 DRC allowlist."""
+"""MCP tool provider for the reviewed DRC allowlist."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ INTERNAL_METHODS = (
 
 @dataclass(frozen=True)
 class Catalog:
-    """Synthetic V1 tool declarations plus the real MCP tools behind them."""
+    """Synthetic reviewed tool declarations plus the real MCP tools behind them."""
 
     server: str
     synthetic: tuple[MCPTool, ...]
@@ -33,7 +33,7 @@ class Catalog:
 
 
 def build_catalog(mcp_tools: Sequence[MCPTool]) -> Catalog:
-    """Verify the live KLink contract and expose only the V1 allowlist."""
+    """Verify the live KLink contract and expose only the reviewed allowlist."""
 
     by_server: dict[str, dict[str, MCPTool]] = {}
     for tool in mcp_tools:

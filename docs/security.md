@@ -3,7 +3,7 @@
 - **Credentials stay in the environment.** `.env` is gitignored. The GUI and
   logs never print the key; API error text is redacted before it reaches the
   user, and Settings shows only whether a key is configured.
-- **Only the reviewed tool allowlist can run.** The model sees 28 V1 tool names
+- **Only the reviewed tool allowlist can run.** The model sees 28 reviewed tool names
   with restricted schemas. Raw klink tools such as `drc.run` and arbitrary Ruby
   are not advertised. An invented name is rejected and returned to the model as
   an error.
@@ -15,7 +15,7 @@
   working tab and top cell are still active. The original snapshot hash is
   checked before a run can claim success.
 - **Arguments are validated** with `jsonschema` against the advertised input
-  schema, plus V1's bounded selector checks, before any call.
+  schema, plus bounded selector checks, before any call.
 - **No arbitrary code or shell execution.** There is no `eval`, `exec`, or shell
   invocation of model output. The only subprocess is the MCP server command from
   your local configuration.

@@ -1,4 +1,4 @@
-"""PDK knowledge loading and rule selection stay on the V1 contract."""
+"""PDK knowledge loading and rule selection stay on the documented contract."""
 
 from __future__ import annotations
 

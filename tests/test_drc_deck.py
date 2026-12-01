@@ -1,4 +1,4 @@
-"""Trusted deck wrapper and marker parsing preserve V1 behavior."""
+"""Trusted deck wrapper and marker parsing preserve the documented behavior."""
 
 from __future__ import annotations
 

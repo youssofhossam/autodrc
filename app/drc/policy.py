@@ -71,7 +71,7 @@ class FinalizeResult:
 
 
 class DrcPolicy:
-    """V1 DRC semantics layered onto the generic controller."""
+    """DRC semantics layered onto the generic controller."""
 
     def __init__(
         self,
@@ -154,7 +154,7 @@ class DrcPolicy:
         name: str,
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        """Validate and execute one allowlisted tool with V1 safety checks."""
+        """Validate and execute one allowlisted tool with the DRC safety checks."""
 
         args = tools.validate_arguments(name, arguments)
         state = await self.ensure_prepared()
@@ -262,7 +262,7 @@ class DrcPolicy:
         *,
         allow_reminder: bool = True,
     ) -> FinalizeResult:
-        """Run V1's post-turn verification or return an honest failure."""
+        """Run the post-turn verification or return an honest failure."""
 
         if not self.is_drc_task(self.current_prompt):
             return FinalizeResult(answer)
@@ -380,9 +380,9 @@ class DrcPolicy:
     ) -> dict[str, Any]:
         """Leave the working copy active after saved-file verification.
 
-        V1 was a single run, so it could leave the candidate tab visible. The
-        GUI is multi-turn: a follow-up edit must still find the working tab
-        active or the tab guard will (correctly) refuse it.
+        The verification opens the candidate in a new tab. The GUI is
+        multi-turn, so a follow-up edit must still find the working tab active
+        or the tab guard will (correctly) refuse it.
         """
 
         try:

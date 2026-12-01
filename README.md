@@ -1,37 +1,12 @@
 # AutoDRC — Autonomous DRC Debugging & Verified Repair
 
-AutoDRC is a PySide6 desktop agent that investigates SKY130 DRC violations in
-KLayout, applies bounded geometry repairs to an isolated working copy, and
-verifies the saved result with the same trusted DRC deck.
+AutoDRC is an AI-powered system designed to assist with debugging and repairing Design Rule Check (DRC) violations in analog IC layouts.
 
-The project combines two earlier implementations into one application:
+The project aims to identify violation patterns, analyze their root causes, suggest appropriate repairs, and verify proposed changes through design verification tools.
 
-- the **V1 DRC agent** for the trusted deck, PDK knowledge, the reviewed
-  tool allowlist, working-copy isolation, and final saved-file verification;
-- the **V2 desktop app** for the Qt GUI, MCP client, OpenAI-compatible LLM
-  client, conversation handling, tests, and documentation.
-
-There is exactly one agent loop: `src/autodrc/app/agent/controller.py`.
-DRC-specific rules live in `src/autodrc/app/drc/` and are called by that loop.
-The GUI never runs a second loop and never talks to KLayout directly.
-
-## What it preserves
-
-- **Trusted DRC deck.** The model never sees or supplies Ruby. Python builds the
-  `sky130A_mr.drc` include wrapper and calls `drc.run`.
-- **Isolated working copy.** The active layout is snapshotted, copied to
-  `runs/<id>/working.gds`, and opened in a new tab. The original snapshot hash is
-  checked before a run can claim success.
-- **Reviewed tool surface.** Only the 28 V1 tool names are advertised, with
-  restricted JSON schemas. `drc.run` and arbitrary Ruby are hidden.
-- **PDK knowledge.** `pdk/sky130.json` supplies layer mappings and rule
-  definitions; selected rules are attached to DRC observations.
-- **Verification.** A clean post-edit DRC is followed by a save, reload, and
-  second full-deck run before `DRC_REPAIR_SUCCESS` is reported.
-- **Budgets and recovery.** API, tool, DRC, edit, and wall-clock limits match
-  V1, including the shared edit/undo budget.
-
-## Requirements
+---
+## How to Install
+### Requirements
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/) (recommended)
@@ -43,7 +18,7 @@ The GUI never runs a second loop and never talks to KLayout directly.
 On Linux, Qt 6 may also need `libxcb-cursor0`; see
 [Troubleshooting](docs/troubleshooting.md).
 
-## Installation
+### Installation
 
 ```bash
 git clone <repo-url> autodrc
@@ -51,7 +26,7 @@ cd autodrc
 uv sync --all-groups
 ```
 
-## Configuration
+### Configuration
 
 ```bash
 cp .env.example .env
@@ -67,8 +42,6 @@ SKY130_DRC_DECK=/absolute/path/to/sky130A_mr.drc
 ```
 
 Point `mcp_servers.json` at the Python environment that has `klink` installed.
-The example uses the `read,write,verify` profile; the `escape` profile is not
-needed by the reviewed tool surface.
 
 KLayout must be running with the klink plugin. See
 [Configuration](docs/configuration.md) and [MCP](docs/mcp.md).
@@ -85,10 +58,10 @@ uv run autodrc
 uv run pytest -q
 ```
 
-The suite covers the controller, LLM translation, MCP client, GUI, the V1 tool
-surface, PDK loading, the trusted deck wrapper, marker parsing, the DRC policy,
-and the GUI-to-DRC-agent wiring. Live KLayout/DRC execution is a separate manual
-smoke test; see [Development](docs/development.md).
+The suite covers the controller, LLM translation, MCP client, GUI, the reviewed
+tool surface, PDK loading, the trusted deck wrapper, marker parsing, the DRC
+policy, and the GUI-to-DRC-agent wiring. Live KLayout/DRC execution is a
+separate manual smoke test; see [Development](docs/development.md).
 
 ## Documentation
 
@@ -108,7 +81,7 @@ smoke test; see [Development](docs/development.md).
 
 - SKY130 only. The DRC runner is intentionally not technology-generic.
 - DRC only. The agent is instructed not to request LVS, and no LVS result is
-  claimed.
+  claimed for now.
 - The configured deck is authoritative. PDK rule text is engineering reference,
   not a replacement DRC engine.
 - The application does not claim a repair is clean unless the saved candidate
