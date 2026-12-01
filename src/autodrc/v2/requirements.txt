@@ -1,9 +1,0 @@
-openai>=1,<2
-jsonschema>=4.20,<5
-mcp>=1.0,<2
-pyside6>=6.6,<7
-python-dotenv>=1.0,<2
-
-# Development / tests
-pytest>=8.0
-pytest-asyncio>=0.24

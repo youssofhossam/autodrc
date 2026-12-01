@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "klink": {
+      "transport": "stdio",
+      "command": "/absolute/path/to/klink-env/bin/python",
+      "args": ["-m", "klink.mcp", "--profile", "read,write,verify"],
+      "env": {},
+      "cwd": null,
+      "connect_timeout": 20
+    }
+  }
+}
