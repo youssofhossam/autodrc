@@ -4,14 +4,14 @@ import asyncio
 
 import pytest
 
-from autodrc.app.agent.controller import AgentController
-from autodrc.app.agent.events import (
+from app.agent.controller import AgentController
+from app.agent.events import (
     AssistantEvent,
     StatusEvent,
     ToolCallEvent,
     ToolResultEvent,
 )
-from autodrc.app.llm.messages import Content, FunctionResponse
+from app.llm.messages import Content, FunctionResponse
 from tests.conftest import (
     FakeMCP,
     ScriptedLLM,

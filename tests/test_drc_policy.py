@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from autodrc import PROJECT_ROOT, drc, pdk_knowledge
-from autodrc.app.config import Settings
-from autodrc.app.drc import policy as policy_module
-from autodrc.app.drc.policy import DrcPolicy
+from app.autodrc import PROJECT_ROOT, drc, pdk_knowledge
+from app.config import Settings
+from app.drc import policy as policy_module
+from app.drc.policy import DrcPolicy
 
 
 class FakeKLayout:

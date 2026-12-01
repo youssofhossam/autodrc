@@ -8,14 +8,14 @@ from typing import Any
 
 import pytest
 
-from autodrc import PROJECT_ROOT, drc, pdk_knowledge, tools
-from autodrc.app.agent.controller import AgentController
-from autodrc.app.config import Settings
-from autodrc.app.drc import policy as policy_module
-from autodrc.app.drc.agent import DrcAgent
-from autodrc.app.drc.policy import BudgetedLLM
-from autodrc.app.drc.provider import INTERNAL_METHODS, DrcToolProvider, build_catalog
-from autodrc.app.mcp_client.client import MCPTool, ToolResult
+from app.autodrc import PROJECT_ROOT, drc, pdk_knowledge, tools
+from app.agent.controller import AgentController
+from app.config import Settings
+from app.drc import policy as policy_module
+from app.drc.agent import DrcAgent
+from app.drc.policy import BudgetedLLM
+from app.drc.provider import INTERNAL_METHODS, DrcToolProvider, build_catalog
+from app.mcp_client.client import MCPTool, ToolResult
 from tests.conftest import ScriptedLLM, function_call, text_response, tool_call_response
 
 

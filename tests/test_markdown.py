@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from autodrc.app.gui.markdown import render_markdown
+from app.gui.markdown import render_markdown
 
 
 def test_untrusted_html_is_escaped() -> None:

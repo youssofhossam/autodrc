@@ -86,19 +86,20 @@ switching. It has no DRC-specific code.
 ## Project layout
 
 ```text
-src/autodrc/
-├── __init__.py                 # PROJECT_ROOT
-├── app/
-│   ├── main.py                 # wiring + GUI entry point
-│   ├── config.py               # one Settings object
-│   ├── agent/                  # the one controller loop
-│   ├── drc/                    # DrcAgent, provider, policy, prompt, session
-│   ├── gui/                    # PySide6 widgets, bridge, protocol
-│   ├── llm/                    # OpenAI-compatible client and history
-│   └── mcp_client/             # stdio MCP connection and calls
-├── drc.py                      # trusted deck + .lyrdb parser
-├── pdk_knowledge.py            # PDK load/validate/select
-└── tools.py                    # 28-tool map, schemas, validation, redaction
+app/
+├── __init__.py                 # application package
+├── main.py                     # wiring + GUI entry point
+├── config.py                   # one Settings object
+├── agent/                      # the one controller loop
+├── drc/                        # DrcAgent, provider, policy, prompt, session
+├── gui/                        # PySide6 widgets, bridge, protocol
+├── llm/                        # OpenAI-compatible client and history
+├── mcp_client/                 # stdio MCP connection and calls
+└── autodrc/
+    ├── __init__.py             # PROJECT_ROOT
+    ├── drc.py                  # trusted deck + .lyrdb parser
+    ├── pdk_knowledge.py        # PDK load/validate/select
+    └── tools.py                # 28-tool map, schemas, validation, redaction
 tests/                          # controller, GUI, MCP, DRC, PDK, deck
 docs/                           # this documentation
 pdk/sky130.json                 # authoritative PDK reference
@@ -106,13 +107,14 @@ pdk/sky130.json                 # authoritative PDK reference
 
 ## Boundaries
 
-- The GUI imports only `autodrc.app.agent.events`, the `ChatAgent` protocol, and
+- The GUI imports only `app.agent.events`, the `ChatAgent` protocol, and
   presentation models. It never imports the controller or the DRC policy.
 - `AgentController` imports the LLM and MCP protocols, not Qt.
-- `DrcPolicy` imports `autodrc.drc`, `autodrc.pdk_knowledge`, and
-  `autodrc.tools`; it has no model or MCP SDK dependency.
-- `autodrc.drc` receives an invoker function; it does not import the MCP client.
-- `autodrc.tools` has no MCP SDK dependency.
+- `DrcPolicy` imports `app.autodrc.drc`, `app.autodrc.pdk_knowledge`, and
+  `app.autodrc.tools`; it has no model or MCP SDK dependency.
+- `app.autodrc.drc` receives an invoker function; it does not import the MCP
+  client.
+- `app.autodrc.tools` has no MCP SDK dependency.
 
 ## Known limitations
 

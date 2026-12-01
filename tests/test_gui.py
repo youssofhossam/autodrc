@@ -13,7 +13,7 @@ from PySide6.QtCore import QSettings
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from autodrc.app.agent.events import (
+from app.agent.events import (
     AgentEvent,
     AssistantEvent,
     StatusEvent,
@@ -21,9 +21,9 @@ from autodrc.app.agent.events import (
     ToolResultEvent,
     UsageEvent,
 )
-from autodrc.app.gui.models import AppInfo
-from autodrc.app.gui.theme import apply_theme
-from autodrc.app.gui.window import ChatWindow
+from app.gui.models import AppInfo
+from app.gui.theme import apply_theme
+from app.gui.window import ChatWindow
 
 
 class FakeAgent:

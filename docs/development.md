@@ -33,8 +33,8 @@ uv run pytest tests/test_drc_agent.py::test_drc_agent_runs_through_one_controlle
 ## Import and build checks
 
 ```bash
-uv run python -c "from autodrc.app.main import main"
-uv run python -m compileall -q src/autodrc
+uv run python -c "from app.main import main"
+uv run python -m compileall -q app
 uv build
 ```
 
@@ -46,7 +46,7 @@ does not modify a layout.
 ```bash
 uv run python - <<'PY'
 import asyncio
-from autodrc.app.mcp_client.client import MCPClient, load_server_configs
+from app.mcp_client.client import MCPClient, load_server_configs
 
 async def main():
     client = MCPClient(load_server_configs("mcp_servers.json"))

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from autodrc import drc
+from app.autodrc import drc
 
 
 def _deck(tmp_path: Path) -> Path:

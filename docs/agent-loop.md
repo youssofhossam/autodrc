@@ -1,7 +1,7 @@
 # Agent loop
 
 There is no agent framework. The loop lives in
-`src/autodrc/app/agent/controller.py`
+`app/agent/controller.py`
 (`AgentController.send_message()` → `_run_turn()`). History, tool-call parsing,
 function-response formatting, cancellation, and confirmation are all in that
 file.
@@ -90,7 +90,7 @@ After the controller returns, `DrcAgent` calls `DrcPolicy.finalize()`:
 | Model requests per turn | 150 (`MAX_TOOL_ITERATIONS`) | controller, with DRC policy cap |
 | Total model requests in a DRC run | 150 | `BudgetedLLM` |
 | Tool calls | 200 | `DrcToolProvider` / `DrcPolicy` |
-| Full DRC runs | 35 | `autodrc.drc.run_full_drc` |
+| Full DRC runs | 35 | `app.autodrc.drc.run_full_drc` |
 | Geometry edits + undo | 100 | `DrcPolicy` |
 | Wall clock | 40 minutes | `BudgetedLLM` |
 
@@ -101,7 +101,7 @@ refund spent edits.
 ## System instruction
 
 The DRC system instruction is the V1 prompt, followed by the initial budget and
-the compact PDK layer map. It is built in `src/autodrc/app/drc/prompt.py`.
+the compact PDK layer map. It is built in `app/drc/prompt.py`.
 `LLM_SYSTEM_INSTRUCTION` can override it, but the DRC workflow is designed
 around the built-in instruction.
 

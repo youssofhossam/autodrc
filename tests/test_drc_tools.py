@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from autodrc import tools
+from app.autodrc import tools
 
 
 def test_allowlist_shape_is_the_reviewed_v1_surface() -> None:

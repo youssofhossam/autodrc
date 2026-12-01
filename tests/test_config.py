@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from autodrc.app.config import ConfigError, Settings
-from autodrc.app.mcp_client.client import (
+from app.config import ConfigError, Settings
+from app.mcp_client.client import (
     MCPClient,
     MCPConfigError,
     MCPConnectionError,

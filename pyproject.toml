@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-autodrc = "autodrc.app.main:main"
+autodrc = "app.main:main"
 
 [dependency-groups]
 dev = [
@@ -32,7 +32,11 @@ dev = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["."]
+
+[tool.uv.build-backend]
+module-name = "app"
+module-root = ""
 
 [build-system]
 requires = ["uv_build>=0.12.18,<0.13.0"]

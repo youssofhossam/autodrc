@@ -7,8 +7,8 @@ import httpx
 import pytest
 from openai import APIStatusError, OpenAIError
 
-from autodrc.app.llm.messages import Content, FunctionCall, FunctionResponse, Part
-from autodrc.app.llm.sovereign import SovereignClient, SovereignError
+from app.llm.messages import Content, FunctionCall, FunctionResponse, Part
+from app.llm.sovereign import SovereignClient, SovereignError
 from tests.conftest import make_tool
 
 

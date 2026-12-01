@@ -6,9 +6,9 @@ import copy
 from collections.abc import Sequence
 from typing import Any
 
-from autodrc.app.llm.messages import Content, FunctionCall, Part
-from autodrc.app.llm.schema import ToolSet, build_tool_set
-from autodrc.app.mcp_client.client import MCPTool, ToolResult
+from app.llm.messages import Content, FunctionCall, Part
+from app.llm.schema import ToolSet, build_tool_set
+from app.mcp_client.client import MCPTool, ToolResult
 
 
 def make_tool(
