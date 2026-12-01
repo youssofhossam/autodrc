@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from app.autodrc import PROJECT_ROOT, pdk_knowledge
+from app import PROJECT_ROOT
+from app.drc import pdk_knowledge
 
 
 def test_repository_knowledge_file_loads() -> None:

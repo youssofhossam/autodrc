@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from app.autodrc import drc
+from app.drc import deck
 
 MAX_API_REQUESTS = 150
 MAX_TOOL_CALLS = 200
@@ -145,7 +145,7 @@ async def final_verification(
 
     await invoke("layout.show_file", {"path": str(candidate), "mode": "new"})
     await assert_working_tab(invoke, candidate, top)
-    result = await drc.run_full_drc(invoke, directory, stats)
+    result = await deck.run_full_drc(invoke, directory, stats)
     count = result["rdb_summary"]["total_items"]
     if count != 0:
         return {

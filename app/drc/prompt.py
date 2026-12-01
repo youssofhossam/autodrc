@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.autodrc import pdk_knowledge
+from app.drc import pdk_knowledge
 
 DRC_SYSTEM_PROMPT = """You are an autonomous SKY130 KLayout DRC repair agent. The user opened a layout; you are editing ONLY a separate working copy.
 

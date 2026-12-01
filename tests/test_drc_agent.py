@@ -8,9 +8,10 @@ from typing import Any
 
 import pytest
 
-from app.autodrc import PROJECT_ROOT, drc, pdk_knowledge, tools
+from app import PROJECT_ROOT
 from app.agent.controller import AgentController
 from app.config import Settings
+from app.drc import pdk_knowledge, tools
 from app.drc import policy as policy_module
 from app.drc.agent import DrcAgent
 from app.drc.policy import BudgetedLLM

@@ -16,9 +16,10 @@ if __package__ in (None, ""):
 from dotenv import load_dotenv
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from app.autodrc import PROJECT_ROOT, pdk_knowledge
+from app import PROJECT_ROOT
 from app.agent.controller import AgentController
 from app.config import PROVIDER, ConfigError, Settings
+from app.drc import pdk_knowledge
 from app.drc.agent import DrcAgent
 from app.drc.policy import BudgetedLLM
 from app.drc.prompt import build_system_instruction

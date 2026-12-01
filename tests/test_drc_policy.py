@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from app.autodrc import PROJECT_ROOT, drc, pdk_knowledge
+from app import PROJECT_ROOT
 from app.config import Settings
+from app.drc import deck, pdk_knowledge
 from app.drc import policy as policy_module
 from app.drc.policy import DrcPolicy
 
@@ -71,14 +72,14 @@ class FakeKLayout:
 def policy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[DrcPolicy, FakeKLayout]:
-    deck = tmp_path / "sky130A_mr.drc"
-    deck.write_text("# trusted deck\n", encoding="utf-8")
+    deck_path = tmp_path / "sky130A_mr.drc"
+    deck_path.write_text("# trusted deck\n", encoding="utf-8")
     settings = Settings.from_env(
         {
             "SOVEREIGN_API_KEY": "test-key",
             "SOVEREIGN_MODEL": "test-model",
             "MCP_CONFIG_PATH": str(tmp_path / "servers.json"),
-            "SKY130_DRC_DECK": str(deck),
+            "SKY130_DRC_DECK": str(deck_path),
         }
     )
     knowledge = pdk_knowledge.load_knowledge(PROJECT_ROOT / "pdk" / "sky130.json")
@@ -88,7 +89,7 @@ def policy(
     try:
         yield instance, fake
     finally:
-        drc.configure_deck(None)
+        deck.configure_deck(None)
 
 
 @pytest.mark.asyncio

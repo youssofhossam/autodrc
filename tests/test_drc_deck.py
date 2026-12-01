@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.autodrc import drc
+from app.drc import deck
 
 
 def _deck(tmp_path: Path) -> Path:
@@ -18,10 +18,10 @@ def _deck(tmp_path: Path) -> Path:
 def test_full_deck_code_includes_the_trusted_deck(tmp_path: Path) -> None:
     path = _deck(tmp_path)
     try:
-        drc.configure_deck(path)
-        code = drc.full_deck_code(path)
+        deck.configure_deck(path)
+        code = deck.full_deck_code(path)
     finally:
-        drc.configure_deck(None)
+        deck.configure_deck(None)
 
     assert "# %include" in code
     assert str(path) in code
@@ -31,7 +31,7 @@ def test_full_deck_code_includes_the_trusted_deck(tmp_path: Path) -> None:
 
 def test_full_deck_code_rejects_an_unconfigured_deck() -> None:
     with pytest.raises(RuntimeError, match="SKY130_DRC_DECK"):
-        drc.full_deck_code(None)
+        deck.full_deck_code(None)
 
 
 def test_marker_report_parses_categories_cells_and_geometry(
@@ -63,7 +63,7 @@ def test_marker_report_parses_categories_cells_and_geometry(
     )
     summary = {"total_items": 1, "categories": [{"name": "m1.1", "count": 1}]}
 
-    markers = drc.marker_report(report, summary)
+    markers = deck.marker_report(report, summary)
 
     assert markers["total_marker_items"] == 1
     assert markers["returned_marker_items"] == 1
@@ -84,7 +84,7 @@ def test_marker_report_rejects_a_count_mismatch(tmp_path: Path) -> None:
     )
 
     with pytest.raises(RuntimeError, match="disagree"):
-        drc.marker_report(report, {"total_items": 1})
+        deck.marker_report(report, {"total_items": 1})
 
 
 def test_filter_drc_summary_keeps_totals_and_nonzero_categories() -> None:
@@ -96,7 +96,7 @@ def test_filter_drc_summary_keeps_totals_and_nonzero_categories() -> None:
         ],
     }
 
-    filtered = drc.filter_drc_summary_for_llm(summary)
+    filtered = deck.filter_drc_summary_for_llm(summary)
 
     assert filtered["total_items"] == 3
     assert [item["name"] for item in filtered["categories"]] == ["m1.1"]

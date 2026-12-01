@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.autodrc import tools
+from app.drc import tools
 from app.config import Settings
 from app.drc.policy import DrcPolicy
 from app.drc.session import MAX_TOOL_CALLS, remaining_budget

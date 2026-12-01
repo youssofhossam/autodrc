@@ -90,7 +90,7 @@ After the controller returns, `DrcAgent` calls `DrcPolicy.finalize()`:
 | Model requests per turn | 150 (`MAX_TOOL_ITERATIONS`) | controller, with DRC policy cap |
 | Total model requests in a DRC run | 150 | `BudgetedLLM` |
 | Tool calls | 200 | `DrcToolProvider` / `DrcPolicy` |
-| Full DRC runs | 35 | `app.autodrc.drc.run_full_drc` |
+| Full DRC runs | 35 | `app.drc.deck.run_full_drc` |
 | Geometry edits + undo | 100 | `DrcPolicy` |
 | Wall clock | 40 minutes | `BudgetedLLM` |
 

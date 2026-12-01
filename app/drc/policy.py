@@ -17,8 +17,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from app.autodrc import PROJECT_ROOT, drc, pdk_knowledge, tools
+from app import PROJECT_ROOT
 from app.config import Settings
+from app.drc import deck, pdk_knowledge, tools
 from app.drc.session import (
     MAX_API_REQUESTS,
     MAX_DRC_OBSERVATION_CHARS,
@@ -83,7 +84,7 @@ class DrcPolicy:
         self._stats = new_stats()
         self.state: DrcState | None = None
         self.current_prompt = ""
-        drc.configure_deck(settings.sky130_drc_deck)
+        deck.configure_deck(settings.sky130_drc_deck)
 
     @property
     def stats(self) -> dict[str, Any]:
@@ -165,7 +166,7 @@ class DrcPolicy:
             await assert_working_tab(
                 self._invoke, state.working_path, state.top_cell
             )
-            observation = await drc.run_full_drc(
+            observation = await deck.run_full_drc(
                 self._invoke, state.run_dir, stats
             )
             logger.info(

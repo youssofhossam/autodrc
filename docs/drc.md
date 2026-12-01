@@ -1,9 +1,9 @@
 # DRC workflow
 
 The DRC layer preserves the V1 agent's behavior while using the unified
-controller loop. It is implemented in `app/drc/` and the three pure modules
-`app/autodrc/drc.py`, `app/autodrc/pdk_knowledge.py`, and
-`app/autodrc/tools.py`.
+controller loop. It is implemented in `app/drc/`, alongside the pure deck,
+PDK, and tool modules `app/drc/deck.py`, `app/drc/pdk_knowledge.py`, and
+`app/drc/tools.py`.
 
 ## Working copy
 

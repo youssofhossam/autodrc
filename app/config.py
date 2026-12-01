@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.autodrc import PROJECT_ROOT
+from app import PROJECT_ROOT
 from app.drc.prompt import DRC_SYSTEM_PROMPT
 
 DEFAULT_SYSTEM_INSTRUCTION = DRC_SYSTEM_PROMPT
