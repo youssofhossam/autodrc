@@ -85,9 +85,9 @@ and the next message can be sent immediately.
 
 `MAX_TOOL_ITERATIONS` (default `150`) caps model requests per turn. When the
 budget is exhausted the app asks whether to continue with another full budget;
-declining ends the turn with an error. The DRC backend also enforces a hard
-150-request run budget, so continuing cannot exceed it. See
-[Agent loop](agent-loop.md#budgets).
+declining ends the turn. In a DRC task the backend reports
+`STOPPED_NO_REPAIR`; it also enforces a hard 150-request run budget, so
+continuing cannot exceed it. See [Agent loop](agent-loop.md#budgets).
 
 ## Tool card display limits
 

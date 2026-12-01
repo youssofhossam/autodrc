@@ -39,6 +39,10 @@ if the budget is exhausted:
     if declined, raise IterationLimitError
 ```
 
+In a DRC turn, `DrcAgent` catches `IterationLimitError` and the DRC
+`DrcBudgetError` and reports `STOPPED_NO_REPAIR` instead of surfacing a raw
+error: the run is over, and no repair is claimed.
+
 Multiple calls in one model response are executed **sequentially**, in the order
 the model returned them. Tools may have side effects or depend on each other,
 and the MCP server processes requests on a single connection.
