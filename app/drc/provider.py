@@ -8,8 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.drc import tools
 from app.config import Settings
+from app.drc import tools
 from app.drc.policy import DrcPolicy
 from app.drc.session import MAX_TOOL_CALLS, remaining_budget
 from app.mcp_client.client import MCPClient, MCPTool, ToolResult
@@ -186,7 +186,10 @@ class DrcToolProvider:
             raise RuntimeError(f"KLink tool error: {method}: {str(data)[:500]}")
         payload = data.get("result", data)
         if not isinstance(payload, dict):
-            raise RuntimeError(f"KLink tool {method} returned non-object")
+            # Malformed MCP response, not a caller type error.
+            raise RuntimeError(  # noqa: TRY004
+                f"KLink tool {method} returned non-object"
+            )
         if payload.get("exception"):
             raise RuntimeError(
                 f"KLink tool {method} reported: {str(payload['exception'])[:500]}"

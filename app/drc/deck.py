@@ -77,7 +77,8 @@ def filter_drc_summary_for_llm(summary):
     """
     categories = summary.get("categories")
     if not isinstance(categories, list):
-        raise RuntimeError("DRC summary is missing the categories list")
+        # Malformed upstream DRC output, not a caller type error.
+        raise RuntimeError("DRC summary is missing the categories list")  # noqa: TRY004
 
     nonzero = []
     for category in categories:

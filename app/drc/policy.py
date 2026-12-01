@@ -204,9 +204,11 @@ class DrcPolicy:
                 )
 
         result = await self._invoke(method, args)
-        if name in ("inspect_shapes", "inspect_instances", "inspect_hierarchy"):
-            if "truncated" not in result:
-                raise RuntimeError(f"{name} omitted truncation information")
+        if (
+            name in ("inspect_shapes", "inspect_instances", "inspect_hierarchy")
+            and "truncated" not in result
+        ):
+            raise RuntimeError(f"{name} omitted truncation information")
         if name == "inspect_layout":
             result = {
                 "cell": result.get("cell"),

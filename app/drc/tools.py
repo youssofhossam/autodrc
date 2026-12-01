@@ -344,7 +344,7 @@ def validate_arguments(name, arguments):
     if name not in TOOL_MAP:
         raise ValueError(f"Unknown tool: {name}")
     if not isinstance(arguments, dict):
-        raise ValueError("Tool arguments must be a JSON object")
+        raise TypeError("Tool arguments must be a JSON object")
 
     errors = list(Draft7Validator(TOOL_PARAMETERS[name]).iter_errors(arguments))
     if errors:

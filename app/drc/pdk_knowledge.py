@@ -31,7 +31,8 @@ def load_knowledge(path):
             raise ValueError(f"Invalid GDS layer mapping: {layer}")
     for rule_id, rule in rules.items():
         if not isinstance(rule, dict) or not isinstance(rule.get("description"), str):
-            raise ValueError(f"Invalid description for rule {rule_id}")
+            # Invalid external PDK data is a schema/value error.
+            raise ValueError(f"Invalid description for rule {rule_id}")  # noqa: TRY004
         names = rule.get("layers")
         if not isinstance(names, list) or not names or any(name not in layers for name in names):
             raise ValueError(f"Unknown or missing layers for rule {rule_id}")
