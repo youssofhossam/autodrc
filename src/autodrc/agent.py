@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from autodrc import drc, pdk_knowledge, tools
+from autodrc import drc, observability, pdk_knowledge, tools
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = "deepseek-v4-flash"
@@ -40,6 +40,11 @@ def log(*values):
     print(line, flush=True)
     with LOG_FILE.open("a", encoding="utf-8") as stream:
         stream.write(line + "\n")
+    # Remote logging is additive and guarded; local logging above is authoritative.
+    try:
+        observability.emit(line)
+    except Exception:
+        pass
 
 
 def command_line(argv=None):
@@ -604,48 +609,63 @@ async def main(argv=None):
     args = command_line(argv)
     prompt = read_prompt(args)
     stats = new_stats()
-    directory = ROOT / "runs" / stats["run_id"]
-    directory.mkdir(parents=True, exist_ok=False)
-    log("\n===== START =====", stats["run_id"], "model", MODEL)
-    log("TASK", prompt)
+    observability.start_run(
+        run_id=stats["run_id"],
+        prompt=prompt,
+        model=MODEL,
+        project_root=ROOT,
+    )
+    outcome = {"status": "RUN_FAILED", "reason": "Unhandled error"}
     try:
-        if not os.environ.get("SOVEREIGNEG_API_KEY"):
-            raise RuntimeError(
-                "SOVEREIGNEG_API_KEY missing. Check .env or the shell environment"
+        directory = ROOT / "runs" / stats["run_id"]
+        directory.mkdir(parents=True, exist_ok=False)
+        log("\n===== START =====", stats["run_id"], "model", MODEL)
+        log("TASK", prompt)
+        try:
+            if not os.environ.get("SOVEREIGNEG_API_KEY"):
+                raise RuntimeError(
+                    "SOVEREIGNEG_API_KEY missing. Check .env or the shell environment"
+                )
+            from mcp import ClientSession, StdioServerParameters
+            from mcp.client.stdio import stdio_client
+            from openai import AsyncOpenAI
+
+            server = StdioServerParameters(
+                command=sys.executable,
+                args=["-m", "klink.mcp", "--profile", "read,write,verify"],
             )
-        from mcp import ClientSession, StdioServerParameters
-        from mcp.client.stdio import stdio_client
-        from openai import AsyncOpenAI
+            with LOG_FILE.open("a", encoding="utf-8") as stderr_log:
+                async with stdio_client(server, errlog=stderr_log) as (reader, writer):
+                    async with ClientSession(reader, writer) as session:
+                        await session.initialize()
+                        async with AsyncOpenAI(
+                            base_url=BASE_URL,
+                            api_key=os.environ["SOVEREIGNEG_API_KEY"],
+                            timeout=90.0,
+                            max_retries=0,
+                        ) as llm:
+                            result = await run_experiment(
+                                session, llm, prompt, directory, stats
+                            )
+            outcome = result
+            log("RUN RESULT", json.dumps(result, ensure_ascii=False))
+            return result
+        except Exception as error:
+            log("RUN FAILED", type(error).__name__, str(error)[:500])
 
-        server = StdioServerParameters(
-            command=sys.executable,
-            args=["-m", "klink.mcp", "--profile", "read,write,verify"],
-        )
-        with LOG_FILE.open("a", encoding="utf-8") as stderr_log:
-            async with stdio_client(server, errlog=stderr_log) as (reader, writer):
-                async with ClientSession(reader, writer) as session:
-                    await session.initialize()
-                    async with AsyncOpenAI(
-                        base_url=BASE_URL,
-                        api_key=os.environ["SOVEREIGNEG_API_KEY"],
-                        timeout=90.0,
-                        max_retries=0,
-                    ) as llm:
-                        result = await run_experiment(
-                            session, llm, prompt, directory, stats
-                        )
-        log("RUN RESULT", json.dumps(result, ensure_ascii=False))
-        return result
-    except Exception as error:
-        log("RUN FAILED", type(error).__name__, str(error)[:500])
+            log(traceback.format_exc())  # Print the complete traceback
 
-        log(traceback.format_exc())  # Print the complete traceback
-
-        result = {
-            "status": "RUN_FAILED",
-            "reason": type(error).__name__ + ": " + str(error)[:200],
-        }
-        return result
+            result = {
+                "status": "RUN_FAILED",
+                "reason": type(error).__name__ + ": " + str(error)[:200],
+            }
+            outcome = result
+            return result
+    finally:
+        try:
+            observability.finish_run(outcome)
+        finally:
+            observability.close()
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "klayout-klink>=0.7.0",
+    "langfuse>=5.2.0",
     "mcp>=2.3.0",
     "openai>=3.62.2",
 ]
