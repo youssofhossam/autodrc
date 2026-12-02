@@ -24,7 +24,12 @@ def load_knowledge(path):
             raise ValueError(f"Missing PDK field: {field}")
     layers = data.get("layers")
     rules = data.get("rules")
-    if not isinstance(layers, dict) or not layers or not isinstance(rules, dict) or not rules:
+    if (
+        not isinstance(layers, dict)
+        or not layers
+        or not isinstance(rules, dict)
+        or not rules
+    ):
         raise ValueError("PDK knowledge requires nonempty layers and rules objects")
     for layer, spec in layers.items():
         if not isinstance(spec, str) or not re.fullmatch(r"\d+/\d+", spec):
@@ -33,13 +38,21 @@ def load_knowledge(path):
         if not isinstance(rule, dict) or not isinstance(rule.get("description"), str):
             raise ValueError(f"Invalid description for rule {rule_id}")
         names = rule.get("layers")
-        if not isinstance(names, list) or not names or any(name not in layers for name in names):
+        if (
+            not isinstance(names, list)
+            or not names
+            or any(name not in layers for name in names)
+        ):
             raise ValueError(f"Unknown or missing layers for rule {rule_id}")
         if not isinstance(rule.get("constraints"), list) or not rule["constraints"]:
             raise ValueError(f"Missing constraints for rule {rule_id}")
     expected = data.get("verified_deck_sha256")
-    if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
-        raise ValueError("verified_deck_sha256 must be null or a lowercase SHA-256 digest")
+    if expected is not None and (
+        not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+    ):
+        raise ValueError(
+            "verified_deck_sha256 must be null or a lowercase SHA-256 digest"
+        )
     data["knowledge_sha256"] = hashlib.sha256(raw).hexdigest()
     return data
 
@@ -53,7 +66,8 @@ def startup_context(knowledge):
         "reference_status": knowledge["reference_status"],
     }
     return (
-        "\nPDK reference data: " + json.dumps(context, separators=(",", ":"))
+        "\nPDK reference data: "
+        + json.dumps(context, separators=(",", ":"))
         + "\nUse these named GDS layers instead of guessing. Python attaches selected "
         "rule definitions to DRC observations; previously supplied rules remain in history. "
         "Respect units, conditions and applicability. Missing entries are unknown, not permission "
@@ -88,8 +102,11 @@ def select_rules(knowledge, observation, provided_rules):
         status = "operator_verified_deck_digest_matches"
     else:
         # Preserve the DRC observation but withhold mismatched reference rules.
-        return {"deck_status": "digest_mismatch_or_missing", "new_rules": {},
-                "warning": "Configured deck differs from the verified knowledge file; do not rely on previously supplied rule values."}
+        return {
+            "deck_status": "digest_mismatch_or_missing",
+            "new_rules": {},
+            "warning": "Configured deck differs from the verified knowledge file; do not rely on previously supplied rule values.",
+        }
 
     violated = set()
     for category in observation.get("rdb_summary", {}).get("categories", []):
@@ -105,13 +122,17 @@ def select_rules(knowledge, observation, provided_rules):
     rules = knowledge["rules"]
     known = violated.intersection(rules)
     layers = {layer for rule_id in known for layer in rules[rule_id]["layers"]}
-    selected = {rule_id for rule_id, rule in rules.items()
-                if layers.intersection(rule["layers"])}
+    selected = {
+        rule_id
+        for rule_id, rule in rules.items()
+        if layers.intersection(rule["layers"])
+    }
 
     # Keep violated definitions first, then related ones in deterministic order.
     ordered = sorted(known) + sorted(selected - known)
-    new_rules = {rule_id: rules[rule_id] for rule_id in ordered
-                 if rule_id not in provided_rules}
+    new_rules = {
+        rule_id: rules[rule_id] for rule_id in ordered if rule_id not in provided_rules
+    }
     return {
         "deck_status": status,
         "violated_rule_ids": sorted(known),

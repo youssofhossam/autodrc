@@ -19,15 +19,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-import benchmark
-import drc
-import pdk_knowledge
-import tools
+from autodrc import drc, pdk_knowledge, tools
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 MODEL = "deepseek-v4-flash"
 BASE_URL = "https://backend.sovereigneg.com/v1"
-LOG_FILE = ROOT / "deepseek_20tools.txt"
+LOG_FILE = ROOT / "logs.txt"
 MAX_API_REQUESTS = 150
 MAX_TOOL_CALLS = 200
 MAX_DRC_RUNS = 35
@@ -50,35 +47,34 @@ def command_line(argv=None):
     parser = argparse.ArgumentParser(description="Simple DeepSeek + KLink DRC agent")
     parser.add_argument("--prompt", help="Otherwise type your task in Terminal")
     parser.add_argument("--drc-deck", help="Optional override for SKY130_DRC_DECK")
-    parser.add_argument("--case-id", help="Stable benchmark layout identifier")
-    parser.add_argument("--experiment-tag", default="simple-agent-v1")
     args = parser.parse_args(argv)
 
     # .env is convenient but NOT hidden from a coding agent with file access.
     from dotenv import load_dotenv
+
     load_dotenv(ROOT / ".env", override=False)
 
     drc.configure_deck(args.drc_deck or os.environ.get("SKY130_DRC_DECK"))
-    for name in ("case_id", "experiment_tag"):
-        value = getattr(args, name)
-        if value is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value):
-            parser.error(f"Invalid {name}; use letters/numbers/dot/dash/underscore")
     return args
 
 
 def read_prompt(args):
     """Read the full task as user text; never put keys into this prompt."""
-    task = args.prompt if args.prompt is not None else input("What should the agent do?\nTask > ")
+    task = (
+        args.prompt
+        if args.prompt is not None
+        else input("What should the agent do?\nTask > ")
+    )
     if not task.strip():
         raise ValueError("Task must not be empty")
     return task.strip()
 
 
-def new_stats(case_id):
-    """Make one small dictionary for all per-experiment counters and evidence."""
+def new_stats():
+    """Make one small dictionary for all per-run counters and evidence."""
     return {
-        "run_id": datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_") + uuid4().hex[:8],
-        "case_id": case_id,
+        "run_id": datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_")
+        + uuid4().hex[:8],
         "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "started_monotonic": time.monotonic(),
         "api_requests": 0,
@@ -135,8 +131,13 @@ async def snapshot_active_layout(session, directory):
     await tools.call(session, "layout.save_file", {"path": str(original_snapshot)})
     if not original_snapshot.is_file() or original_snapshot.stat().st_size <= 0:
         raise RuntimeError("KLayout did not save a non-empty snapshot")
-    info = await tools.call(session, "layout.file_info", {"path": str(original_snapshot)})
-    if info.get("top_cells") != tops or abs(float(info.get("dbu", -1)) - float(dbu)) > 1e-12:
+    info = await tools.call(
+        session, "layout.file_info", {"path": str(original_snapshot)}
+    )
+    if (
+        info.get("top_cells") != tops
+        or abs(float(info.get("dbu", -1)) - float(dbu)) > 1e-12
+    ):
         raise RuntimeError("Active layout and saved snapshot do not agree")
     return original_snapshot, top, dbu
 
@@ -149,9 +150,13 @@ async def assert_working_tab(session, working, top):
     """
     active = await tools.call(session, "layout.info", {"verbosity": "summary"})
     if Path(active.get("file") or "").resolve() != Path(working).resolve():
-        raise RuntimeError("Working GDS tab is no longer active; refusing modification/DRC")
+        raise RuntimeError(
+            "Working GDS tab is no longer active; refusing modification/DRC"
+        )
     if active.get("cell") != top:
-        raise RuntimeError("Top cell changed while agent was running; select the working top cell")
+        raise RuntimeError(
+            "Top cell changed while agent was running; select the working top cell"
+        )
 
 
 def _observe_usage(response, stats):
@@ -217,7 +222,10 @@ async def final_verification(session, working, top, directory, stats):
     The saved-file DRC consumes one slot from MAX_DRC_RUNS.
     """
     if stats["drc_requests"] >= MAX_DRC_RUNS:
-        return {"status": "STOPPED_NO_REPAIR", "reason": "No DRC budget left for saved-file verification"}
+        return {
+            "status": "STOPPED_NO_REPAIR",
+            "reason": "No DRC budget left for saved-file verification",
+        }
 
     await assert_working_tab(session, working, top)
     candidate = Path(directory) / ("repaired_candidate" + Path(working).suffix)
@@ -225,7 +233,9 @@ async def final_verification(session, working, top, directory, stats):
     if not candidate.is_file() or candidate.stat().st_size == 0:
         raise RuntimeError("Candidate GDS was not saved")
 
-    await tools.call(session, "layout.show_file", {"path": str(candidate), "mode": "new"})
+    await tools.call(
+        session, "layout.show_file", {"path": str(candidate), "mode": "new"}
+    )
     await assert_working_tab(session, candidate, top)
     result = await drc.run_full_drc(session, directory, stats)
     count = result["rdb_summary"]["total_items"]
@@ -254,8 +264,16 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
     if knowledge["pdk"].lower() != "sky130":
         raise RuntimeError("Current DRC runner supports SKY130 only")
     provided_rules = set()
-    log("PDK KNOWLEDGE", knowledge["pdk"], "rules", len(knowledge["rules"]),
-        "sha256", knowledge["knowledge_sha256"], "reference", knowledge["reference_status"])
+    log(
+        "PDK KNOWLEDGE",
+        knowledge["pdk"],
+        "rules",
+        len(knowledge["rules"]),
+        "sha256",
+        knowledge["knowledge_sha256"],
+        "reference",
+        knowledge["reference_status"],
+    )
 
     system = (
         "You are an autonomous SKY130 KLayout DRC repair agent. "
@@ -329,14 +347,22 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
         "If you cannot repair, begin your final text with FINAL: and describe blockers. "
         "If still investigating, request a tool rather than returning planning text alone."
     )
-    system += "\nInitial budget (before first API request): " + json.dumps(remaining_budget(stats))
+    system += "\nInitial budget (before first API request): " + json.dumps(
+        remaining_budget(stats)
+    )
     system += pdk_knowledge.startup_context(knowledge)
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": prompt},
+    ]
     text_only_retries = 0
 
     while stats["api_requests"] < MAX_API_REQUESTS:
         if time.monotonic() - stats["started_monotonic"] > MAX_WALL_SECONDS:
-            return {"status": "STOPPED_NO_REPAIR", "reason": "Wall-clock budget reached"}
+            return {
+                "status": "STOPPED_NO_REPAIR",
+                "reason": "Wall-clock budget reached",
+            }
 
         stats["api_requests"] += 1
         api_id = stats["api_requests"]
@@ -356,8 +382,16 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
             raise RuntimeError("Model returned no choices")
         message = response.choices[0].message
         calls = message.tool_calls or []
-        log("API RESPONSE", api_id, "finish_reason", response.choices[0].finish_reason,
-            "tokens_in/out/total", tokens, "tool_calls", len(calls))
+        log(
+            "API RESPONSE",
+            api_id,
+            "finish_reason",
+            response.choices[0].finish_reason,
+            "tokens_in/out/total",
+            tokens,
+            "tool_calls",
+            len(calls),
+        )
         if message.content:
             log("MODEL TEXT:", str(message.content)[:4000])
         elif calls:
@@ -365,10 +399,18 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
 
         if not calls:
             if re.search(r"\bdrc\b|design.rule.check", prompt, re.I):
-                if stats["last_drc_count"] == 0 and stats["edits_at_last_drc"] == stats["edits"]:
+                if (
+                    stats["last_drc_count"] == 0
+                    and stats["edits_at_last_drc"] == stats["edits"]
+                ):
                     if stats["edits"]:
-                        return await final_verification(session, working, top, directory, stats)
-                    return {"status": "ALREADY_DRC_CLEAN", "reason": "Full deck reported zero violations; no geometry edit performed"}
+                        return await final_verification(
+                            session, working, top, directory, stats
+                        )
+                    return {
+                        "status": "ALREADY_DRC_CLEAN",
+                        "reason": "Full deck reported zero violations; no geometry edit performed",
+                    }
 
                 # A text-only message like "Let me inspect the PMOS..." is not a
                 # repair. Give the model one extra opportunity to CALL a tool.
@@ -377,30 +419,43 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
                     re.search(
                         r"^[ \t]*FINAL:",
                         message.content or "",
-                        re.IGNORECASE | re.MULTILINE
+                        re.IGNORECASE | re.MULTILINE,
                     )
                 )
                 if not said_final and text_only_retries < 1 and remaining > 0:
                     text_only_retries += 1
-                    messages.append({"role": "assistant", "content": message.content or ""})
-                    messages.append({
-                        "role": "user",
-                        "content": (
-                            "You have not produced a post-edit zero-violation full DRC result. "
-                            "Your last response contained no tool call. If investigating, "
-                            "CALL a tool now; if repair is impossible, reply FINAL: "
-                            "followed by the specific blocker."
-                        ),
-                    })
-                    log("NO-TOOL RECOVERY", "One reminder to request a tool or finish explicitly")
+                    messages.append(
+                        {"role": "assistant", "content": message.content or ""}
+                    )
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "You have not produced a post-edit zero-violation full DRC result. "
+                                "Your last response contained no tool call. If investigating, "
+                                "CALL a tool now; if repair is impossible, reply FINAL: "
+                                "followed by the specific blocker."
+                            ),
+                        }
+                    )
+                    log(
+                        "NO-TOOL RECOVERY",
+                        "One reminder to request a tool or finish explicitly",
+                    )
                     continue
                 return {
                     "status": "STOPPED_NO_REPAIR",
                     "reason": "Model finished without a post-edit zero-violation full DRC result",
                 }
             if stats["tool_calls"] == 0:
-                return {"status": "STOPPED_NO_REPAIR", "reason": "Model ended without requesting a layout tool"}
-            return {"status": "COMPLETED_INSPECTION", "reason": "Inspection-only task; tool requests were made"}
+                return {
+                    "status": "STOPPED_NO_REPAIR",
+                    "reason": "Model ended without requesting a layout tool",
+                }
+            return {
+                "status": "COMPLETED_INSPECTION",
+                "reason": "Inspection-only task; tool requests were made",
+            }
 
         text_only_retries = 0
         if remaining == 0:
@@ -409,11 +464,17 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
         # The model's original call IDs must match subsequent tool observations.
         assistant_msg = {
             "role": "assistant",
-            "tool_calls": [{
-                "type": "function",
-                "id": c.id,
-                "function": {"name": c.function.name, "arguments": c.function.arguments},
-            } for c in calls],
+            "tool_calls": [
+                {
+                    "type": "function",
+                    "id": c.id,
+                    "function": {
+                        "name": c.function.name,
+                        "arguments": c.function.arguments,
+                    },
+                }
+                for c in calls
+            ],
         }
         if message.content is not None:
             assistant_msg["content"] = message.content
@@ -425,8 +486,11 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
             log("TOOL REQUEST", name, "args", str(c.function.arguments)[:1200])
             delivered_rule_ids = set()
             # DRC can contain many markers plus selected PDK definitions.
-            observation_limit = (MAX_DRC_OBSERVATION_CHARS if name == "run_full_drc"
-                                 else MAX_OBSERVATION_CHARS)
+            observation_limit = (
+                MAX_DRC_OBSERVATION_CHARS
+                if name == "run_full_drc"
+                else MAX_OBSERVATION_CHARS
+            )
             try:
                 if stats["tool_calls"] > MAX_TOOL_CALLS:
                     raise RuntimeError("Tool budget exhausted")
@@ -436,43 +500,73 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
                 )
                 # Attach the latest counters before checking the observation size.
                 # The native tool result and counter enforcement remain unchanged.
-                observation = {**observation, "remaining_budget": remaining_budget(stats)}
+                observation = {
+                    **observation,
+                    "remaining_budget": remaining_budget(stats),
+                }
                 # Enrich only the model-visible DRC result. Native DRC, marker
                 # parsing and the Python-owned final verification are untouched.
                 if name == "run_full_drc":
-                    context = pdk_knowledge.select_rules(knowledge, observation, provided_rules)
+                    context = pdk_knowledge.select_rules(
+                        knowledge, observation, provided_rules
+                    )
                     enriched = {**observation, "pdk_knowledge": context}
-                    if len(json.dumps(enriched, ensure_ascii=False)) <= observation_limit:
+                    if (
+                        len(json.dumps(enriched, ensure_ascii=False))
+                        <= observation_limit
+                    ):
                         observation = enriched
                         delivered_rule_ids = set(context["new_rules"])
-                        log("PDK RULES", "new", sorted(delivered_rule_ids),
-                            "known", context.get("violated_rule_ids", []),
-                            "unknown", context.get("unknown_rule_ids", []),
-                            "deck", context["deck_status"])
+                        log(
+                            "PDK RULES",
+                            "new",
+                            sorted(delivered_rule_ids),
+                            "known",
+                            context.get("violated_rule_ids", []),
+                            "unknown",
+                            context.get("unknown_rule_ids", []),
+                            "deck",
+                            context["deck_status"],
+                        )
                     else:
                         # Never replace an otherwise valid DRC result with a
                         # size error merely because extra rule data is too large.
-                        notice = {**observation, "pdk_knowledge": {
-                            "warning": "Rule context omitted due to observation size limit"}}
-                        if len(json.dumps(notice, ensure_ascii=False)) <= observation_limit:
+                        notice = {
+                            **observation,
+                            "pdk_knowledge": {
+                                "warning": "Rule context omitted due to observation size limit"
+                            },
+                        }
+                        if (
+                            len(json.dumps(notice, ensure_ascii=False))
+                            <= observation_limit
+                        ):
                             observation = notice
                         log("PDK RULES OMITTED", "observation size limit")
                 payload = json.dumps(observation, ensure_ascii=False)
                 if len(payload) > observation_limit:
-                    raise RuntimeError("Tool result too large; narrow the selector or limit")
+                    raise RuntimeError(
+                        "Tool result too large; narrow the selector or limit"
+                    )
                 log("TOOL RESULT", name, payload[:3500])
             except Exception as error:
                 delivered_rule_ids.clear()
-                payload = json.dumps({
-                    "error": type(error).__name__,
-                    "message": str(error)[:500],
-                    "hint": "Review arguments and tool contracts; try a different inspection or edit",
-                    "remaining_budget": remaining_budget(stats),
-                })
+                payload = json.dumps(
+                    {
+                        "error": type(error).__name__,
+                        "message": str(error)[:500],
+                        "hint": "Review arguments and tool contracts; try a different inspection or edit",
+                        "remaining_budget": remaining_budget(stats),
+                    }
+                )
                 log("TOOL ERROR", name, payload)
-            messages.append({
-                "role": "tool", "tool_call_id": c.id, "content": payload,
-            })
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": c.id,
+                    "content": payload,
+                }
+            )
             log("REMAINING BUDGET", json.dumps(remaining_budget(stats)))
             # Only remember definitions actually appended to the conversation.
             provided_rules.update(delivered_rule_ids)
@@ -494,7 +588,9 @@ async def run_experiment(session, llm, prompt, directory, stats):
     log("TOOL CATALOG", len(llm_tools), "model-visible tool definitions")
 
     try:
-        result = await agent_loop(session, llm, llm_tools, prompt, working, top, directory, stats)
+        result = await agent_loop(
+            session, llm, llm_tools, prompt, working, top, directory, stats
+        )
     finally:
         # For failed runs, still check the input snapshot is byte-identical.
         stats["original_unchanged"] = sha256(snapshot) == before
@@ -504,21 +600,22 @@ async def run_experiment(session, llm, prompt, directory, stats):
 
 
 async def main(argv=None):
-    """Terminal entry point; append benchmark once even when startup fails."""
+    """Terminal entry point."""
     args = command_line(argv)
     prompt = read_prompt(args)
-    stats = new_stats(args.case_id or "active_layout")
+    stats = new_stats()
     directory = ROOT / "runs" / stats["run_id"]
     directory.mkdir(parents=True, exist_ok=False)
-    result = None
     log("\n===== START =====", stats["run_id"], "model", MODEL)
     log("TASK", prompt)
     try:
         if not os.environ.get("SOVEREIGNEG_API_KEY"):
-            raise RuntimeError("SOVEREIGNEG_API_KEY missing. Check .env or the shell environment")
-        from openai import AsyncOpenAI
+            raise RuntimeError(
+                "SOVEREIGNEG_API_KEY missing. Check .env or the shell environment"
+            )
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
+        from openai import AsyncOpenAI
 
         server = StdioServerParameters(
             command=sys.executable,
@@ -534,7 +631,9 @@ async def main(argv=None):
                         timeout=90.0,
                         max_retries=0,
                     ) as llm:
-                        result = await run_experiment(session, llm, prompt, directory, stats)
+                        result = await run_experiment(
+                            session, llm, prompt, directory, stats
+                        )
         log("RUN RESULT", json.dumps(result, ensure_ascii=False))
         return result
     except Exception as error:
@@ -544,23 +643,15 @@ async def main(argv=None):
 
         result = {
             "status": "RUN_FAILED",
-            "reason": type(error).__name__ + ": " + str(error)[:200]
+            "reason": type(error).__name__ + ": " + str(error)[:200],
         }
         return result
-    finally:
-        row = benchmark.make_row(
-            stats, result or {"status": "RUN_FAILED", "reason": "Unexpected startup failure"},
-            MODEL, args.experiment_tag,
-            str(stats.get("original_unchanged", "unknown")).lower(),
-        )
-        benchmark.append_row(ROOT / "benchmark_simple_runs.csv", row)
-        log("BENCHMARK", "benchmark_simple_runs.csv", row["status"], stats["run_id"])
 
 
 if __name__ == "__main__":
     try:
         asyncio.run(main())
     except Exception:
-        # This is a failure of the entry point or benchmark writer itself.
+        # This is a failure of the entry point itself.
         log("FATAL ERROR", traceback.format_exc())
         sys.exit(1)
