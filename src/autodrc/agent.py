@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from autodrc import drc, observability, pdk_knowledge, tools
+from autodrc import drc, metrics, observability, pdk_knowledge, tools
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = "deepseek-v4-flash"
@@ -52,6 +52,11 @@ def command_line(argv=None):
     parser = argparse.ArgumentParser(description="Simple DeepSeek + KLink DRC agent")
     parser.add_argument("--prompt", help="Otherwise type your task in Terminal")
     parser.add_argument("--drc-deck", help="Optional override for SKY130_DRC_DECK")
+    parser.add_argument(
+        "--experiment-tag",
+        default="simple-agent-v1",
+        help="Benchmark label recorded in metrics and Langfuse",
+    )
     args = parser.parse_args(argv)
 
     # .env is convenient but NOT hidden from a coding agent with file access.
@@ -59,6 +64,9 @@ def command_line(argv=None):
 
     load_dotenv(ROOT / ".env", override=False)
 
+    args.experiment_tag = (
+        (args.experiment_tag or "").strip() or "simple-agent-v1"
+    )
     drc.configure_deck(args.drc_deck or os.environ.get("SKY130_DRC_DECK"))
     return args
 
@@ -88,12 +96,19 @@ def new_stats():
         "max_drc": MAX_DRC_RUNS,
         "edits": 0,
         "drc_counts": [],
+        "drc_checks": [],
         "last_drc_count": None,
+        "last_drc_categories": [],
         "edits_at_last_drc": -1,
         "input_tokens": 0,
         "output_tokens": 0,
         "total_tokens": 0,
         "usage_samples": 0,
+        "context_chars": [],
+        "context_tokens": [],
+        "case_id": None,
+        "gds_file": None,
+        "original_unchanged": None,
     }
 
 
@@ -144,7 +159,8 @@ async def snapshot_active_layout(session, directory):
         or abs(float(info.get("dbu", -1)) - float(dbu)) > 1e-12
     ):
         raise RuntimeError("Active layout and saved snapshot do not agree")
-    return original_snapshot, top, dbu
+    gds_file = Path(active.get("file") or "").name or None
+    return original_snapshot, top, dbu, gds_file
 
 
 async def assert_working_tab(session, working, top):
@@ -172,6 +188,8 @@ def _observe_usage(response, stats):
         getattr(usage, "completion_tokens", None),
         getattr(usage, "total_tokens", None),
     )
+    if type(counts[0]) is int and stats.get("context_tokens"):
+        stats["context_tokens"][-1] = counts[0]
     if all(type(n) is int for n in counts):
         stats["input_tokens"] += counts[0]
         stats["output_tokens"] += counts[1]
@@ -381,6 +399,14 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
         if remaining > 0:
             args.update({"tools": llm_tools, "tool_choice": "auto"})
 
+        # Record the exact payload size sent, plus a token placeholder that
+        # _observe_usage fills after the response. Failed calls stay as None.
+        stats["context_chars"].append(
+            len(json.dumps(messages, ensure_ascii=False))
+            + len(json.dumps(args.get("tools", []), ensure_ascii=False))
+        )
+        stats["context_tokens"].append(None)
+
         response = await llm.chat.completions.create(**args)
         tokens = _observe_usage(response, stats)
         if not getattr(response, "choices", None):
@@ -581,12 +607,23 @@ async def agent_loop(session, llm, llm_tools, prompt, working, top, directory, s
 
 async def run_experiment(session, llm, prompt, directory, stats):
     """Snapshot a working copy, discover tools, run the simple loop, check input hash."""
-    snapshot, top, dbu = await snapshot_active_layout(session, directory)
+    snapshot, top, dbu, gds_file = await snapshot_active_layout(session, directory)
     before = sha256(snapshot)
     stats["input_sha256"] = before
+    stats["case_id"] = before[:12]
+    stats["gds_file"] = gds_file
     working = Path(directory) / ("working" + snapshot.suffix)
     shutil.copy2(snapshot, working)
-    log("INPUT SNAPSHOT", snapshot.name, "top", top, "dbu", dbu)
+    log(
+        "INPUT SNAPSHOT",
+        snapshot.name,
+        "file",
+        gds_file,
+        "top",
+        top,
+        "dbu",
+        dbu,
+    )
     await tools.call(session, "layout.show_file", {"path": str(working), "mode": "new"})
     await assert_working_tab(session, working, top)
     llm_tools = await tools.discover_tools(session)
@@ -609,15 +646,17 @@ async def main(argv=None):
     args = command_line(argv)
     prompt = read_prompt(args)
     stats = new_stats()
-    observability.start_run(
-        run_id=stats["run_id"],
-        prompt=prompt,
-        model=MODEL,
-        project_root=ROOT,
-    )
+    directory = ROOT / "runs" / stats["run_id"]
     outcome = {"status": "RUN_FAILED", "reason": "Unhandled error"}
+    metrics_row = None
     try:
-        directory = ROOT / "runs" / stats["run_id"]
+        observability.start_run(
+            run_id=stats["run_id"],
+            prompt=prompt,
+            model=MODEL,
+            project_root=ROOT,
+            experiment_tag=args.experiment_tag,
+        )
         directory.mkdir(parents=True, exist_ok=False)
         log("\n===== START =====", stats["run_id"], "model", MODEL)
         log("TASK", prompt)
@@ -662,8 +701,26 @@ async def main(argv=None):
             outcome = result
             return result
     finally:
+        ended_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        elapsed_seconds = time.monotonic() - stats["started_monotonic"]
         try:
-            observability.finish_run(outcome)
+            metrics_row = metrics.build_row(
+                stats=stats,
+                result=outcome,
+                model=MODEL,
+                experiment_tag=args.experiment_tag,
+                ended_utc=ended_utc,
+                elapsed_seconds=elapsed_seconds,
+            )
+            metrics.write_local(
+                metrics_row,
+                run_dir=directory,
+                csv_path=ROOT / "runs" / "metrics.csv",
+            )
+        except Exception:
+            log("METRICS ERROR", traceback.format_exc())
+        try:
+            observability.finish_run(outcome, metrics=metrics_row)
         finally:
             observability.close()
 
