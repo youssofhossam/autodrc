@@ -18,10 +18,16 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
+from autodrc.metrics import (
+    BOOLEAN_SCORE_FIELDS,
+    CATEGORICAL_SCORE_FIELDS,
+    NUMERIC_SCORE_FIELDS,
+)
+
 _MAX_FAILURES = 3
 _SHUTDOWN_TIMEOUT_SECONDS = 10.0
 
-_ERROR_PREFIXES = ("TOOL ERROR", "RUN FAILED", "FATAL ERROR")
+_ERROR_PREFIXES = ("TOOL ERROR", "RUN FAILED", "FATAL ERROR", "METRICS ERROR")
 _WARNING_PREFIXES = ("NO-TOOL RECOVERY", "PDK RULES OMITTED")
 
 _KNOWN_KINDS = (
@@ -43,31 +49,54 @@ _KNOWN_KINDS = (
     "RUN RESULT",
     "RUN FAILED",
     "FATAL ERROR",
+    "METRICS ERROR",
     "TASK",
 )
 
-# Keep the trace tree to six observation names (plus the root):
-#   llm.call, tool.call, log:run, log:edit, log:drc, log:error
-# LLM and tool request/result pairs are merged into their call observation.
+# Every event kind has its own stable name.  LLM and tool request/result pairs
+# are still merged into their named call observation.
 _EVENT_NAMES = {
-    "START": "log:run",
-    "TASK": "log:run",
-    "PDK KNOWLEDGE": "log:run",
-    "INPUT SNAPSHOT": "log:run",
-    "TOOL CATALOG": "log:run",
-    "REMAINING BUDGET": "log:run",
-    "RUN RESULT": "log:run",
-    "GEOMETRY EDIT": "log:edit",
-    "DRY-RUN PREVIEW": "log:edit",
-    "PDK RULES": "log:drc",
-    "PDK RULES OMITTED": "log:drc",
-    "NO-TOOL RECOVERY": "log:error",
-    "TOOL ERROR": "log:error",
-    "RUN FAILED": "log:error",
-    "FATAL ERROR": "log:error",
-    "TRACEBACK": "log:error",
+    "START": "run.start",
+    "TASK": "run.task",
+    "PDK KNOWLEDGE": "pdk.knowledge",
+    "INPUT SNAPSHOT": "input.snapshot",
+    "TOOL CATALOG": "tool.catalog",
+    "REMAINING BUDGET": "budget.remaining",
+    "RUN RESULT": "run.result",
+    "GEOMETRY EDIT": "geometry.edit",
+    "DRY-RUN PREVIEW": "geometry.preview",
+    "PDK RULES": "pdk.rules",
+    "PDK RULES OMITTED": "pdk.rules.omitted",
+    "NO-TOOL RECOVERY": "agent.no_tool_recovery",
+    "TOOL ERROR": "tool.error",
+    "RUN FAILED": "run.failed",
+    "FATAL ERROR": "run.fatal",
+    "TRACEBACK": "run.traceback",
+    "METRICS ERROR": "metrics.error",
+    # Orphan fallbacks; normal request/result pairs merge into llm.call/tool.call.
+    "API RESPONSE": "llm.response",
+    "MODEL TEXT": "agent.text",
+    "TOOL REQUEST": "tool.request",
+    "TOOL RESULT": "tool.result",
 }
-_DEFAULT_EVENT_NAME = "log:run"
+_DEFAULT_EVENT_NAME = "run.log"
+
+
+def _score_value(field, value):
+    """Return ``(data_type, value)`` for one score, or None to skip it."""
+    if value is None:
+        return None
+    if field in BOOLEAN_SCORE_FIELDS:
+        if not isinstance(value, bool):
+            return None
+        return "BOOLEAN", 1.0 if value else 0.0
+    if field in CATEGORICAL_SCORE_FIELDS:
+        if not isinstance(value, str) or not value:
+            return None
+        return "CATEGORICAL", value[:200]
+    if type(value) not in (int, float):
+        return None
+    return "NUMERIC", float(value)
 
 
 class MissingDeveloperNameError(RuntimeError):
@@ -235,6 +264,7 @@ class _RemoteLogging:
         self._developer = ""
         self._version = "unknown"
         self._model = ""
+        self._experiment_tag = ""
         self._sequence = 0
         self._root_metadata = {}
         self._last_api_request = None
@@ -305,13 +335,19 @@ class _RemoteLogging:
         prompt: str,
         model: str,
         project_root: Path,
+        experiment_tag: str | None = None,
     ) -> bool:
         """Start one remote trace.  Configuration errors are raised explicitly."""
         with self._lock:
             if self._active:
                 return True
-            if self._disabled or self._closed:
+            if self._disabled:
                 return False
+            if self._closed:
+                # A later run in the same process gets a fresh client.
+                self._closed = False
+
+            experiment_tag = (experiment_tag or "").strip()
 
             public_key = (os.environ.get("LANGFUSE_PUBLIC_KEY") or "").strip()
             secret_key = (os.environ.get("LANGFUSE_SECRET_KEY") or "").strip()
@@ -365,6 +401,7 @@ class _RemoteLogging:
                     "developer": developer,
                     "version": version,
                     "model": model,
+                    "experiment_tag": experiment_tag or None,
                     "log_file": str(Path(project_root) / "logs.txt"),
                     "started_utc": started_utc,
                 }
@@ -381,6 +418,14 @@ class _RemoteLogging:
                 self._root_trace_id = getattr(root, "trace_id", None)
 
                 user_id = _ascii_identifier(developer)
+                tags = ["autodrc", "drc", f"v{version}"]
+                if experiment_tag:
+                    tags.append(experiment_tag)
+                trace_name = (
+                    f"AutoDRC {experiment_tag}"
+                    if experiment_tag
+                    else "AutoDRC DRC run"
+                )
                 propagation_cm = propagate_attributes(
                     user_id=user_id,
                     session_id=run_id,
@@ -389,10 +434,11 @@ class _RemoteLogging:
                         "developer": developer[:180],
                         "version": version[:180],
                         "model": model[:180],
+                        "experiment_tag": experiment_tag[:180] or None,
                     },
                     version=version,
-                    tags=["autodrc", "drc", f"v{version}"],
-                    trace_name="AutoDRC DRC run",
+                    tags=tags,
+                    trace_name=trace_name,
                 )
                 self._propagation_cm = propagation_cm
                 propagation_cm.__enter__()
@@ -418,6 +464,7 @@ class _RemoteLogging:
                 self._root_trace_id = None
                 self._client = None
                 self._root_metadata = {}
+                self._experiment_tag = ""
                 self._last_api_request = None
                 self._usage = {"input": 0, "output": 0, "total": 0}
                 self._usage_samples = 0
@@ -429,6 +476,7 @@ class _RemoteLogging:
             self._developer = developer
             self._version = version
             self._model = model
+            self._experiment_tag = experiment_tag
             self._sequence = 0
             self._root_metadata = root_metadata
             self._last_api_request = None
@@ -461,9 +509,11 @@ class _RemoteLogging:
                 if self._client.get_current_trace_id() != self._root_trace_id:
                     return
 
+                kind = _kind_for(line)
+                if kind == "blank":
+                    return
                 level = _level_for(line)
                 self._sequence += 1
-                kind = _kind_for(line)
                 metadata = {
                     "timestamp": datetime.now(timezone.utc).isoformat(
                         timespec="milliseconds"
@@ -599,7 +649,87 @@ class _RemoteLogging:
             finally:
                 self._emitting = False
 
-    def finish_run(self, result) -> None:
+    def record_drc_check(self, check) -> None:
+        """Send one structured DRC check as a named numerical observation."""
+        with self._lock:
+            if (
+                not self._active
+                or self._emitting
+                or self._client is None
+                or self._root is None
+                or not self._root_trace_id
+            ):
+                return
+
+            self._emitting = True
+            try:
+                # Never let an out-of-context check create a separate trace.
+                if self._client.get_current_trace_id() != self._root_trace_id:
+                    return
+
+                self._close_llm()
+                check = check if isinstance(check, dict) else {}
+                metadata = {
+                    "timestamp": datetime.now(timezone.utc).isoformat(
+                        timespec="milliseconds"
+                    ),
+                    "developer": self._developer,
+                    "run_id": self._run_id,
+                    "version": self._version,
+                    "experiment_tag": self._experiment_tag or None,
+                    "kind": "drc.check",
+                    "check_index": check.get("check_index"),
+                    "report_file": check.get("report_file"),
+                    "elapsed_seconds": check.get("elapsed_seconds"),
+                    "markers_returned": check.get("markers_returned"),
+                    "markers_truncated": check.get("markers_truncated"),
+                }
+                self._client.create_event(
+                    name="drc.check",
+                    input={"check_index": check.get("check_index")},
+                    output={
+                        "violations": check.get("violations"),
+                        "categories": check.get("categories"),
+                    },
+                    metadata=metadata,
+                    level="DEFAULT",
+                )
+                self._failure_count = 0
+            except Exception:
+                self._failure_count += 1
+                if self._failure_count >= _MAX_FAILURES:
+                    self._active = False
+            finally:
+                self._emitting = False
+
+    def _record_scores(self, metrics_row) -> None:
+        """Emit chartable scores on the run session; never fail the run."""
+        client = self._client
+        if client is None or not self._run_id or not isinstance(metrics_row, dict):
+            return
+
+        fields = (
+            NUMERIC_SCORE_FIELDS
+            + BOOLEAN_SCORE_FIELDS
+            + CATEGORICAL_SCORE_FIELDS
+        )
+        for field in fields:
+            resolved = _score_value(field, metrics_row.get(field))
+            if resolved is None:
+                continue
+            data_type, value = resolved
+            try:
+                client.create_score(
+                    name=field,
+                    value=value,
+                    session_id=self._run_id,
+                    data_type=data_type,
+                )
+            except Exception:
+                # One rejected score must not prevent the remaining scores.
+                pass
+
+    def finish_run(self, result, metrics=None) -> None:
         """Set the root output/status and close the run's observations."""
         with self._lock:
             if self._root is None:
@@ -615,6 +745,8 @@ class _RemoteLogging:
                 level = "ERROR"
             elif status == "STOPPED_NO_REPAIR":
                 level = "WARNING"
+            if isinstance(metrics, dict) and metrics.get("original_unchanged") is False:
+                level = "ERROR"
 
             status_message = None
             if isinstance(result, dict):
@@ -626,6 +758,8 @@ class _RemoteLogging:
             if self._usage_samples:
                 root_metadata["tokens"] = dict(self._usage)
                 root_metadata["usage_samples"] = self._usage_samples
+            if isinstance(metrics, dict) and metrics:
+                root_metadata["metrics"] = metrics
 
             try:
                 root.update(
@@ -636,6 +770,9 @@ class _RemoteLogging:
                 )
             except Exception:
                 pass
+
+            if isinstance(metrics, dict) and metrics:
+                self._record_scores(metrics)
 
             for context_manager in (self._propagation_cm, self._root_cm):
                 try:
@@ -649,6 +786,7 @@ class _RemoteLogging:
             self._root = None
             self._root_trace_id = None
             self._root_metadata = {}
+            self._experiment_tag = ""
             self._last_api_request = None
             self._usage = {"input": 0, "output": 0, "total": 0}
             self._usage_samples = 0
@@ -672,13 +810,21 @@ class _RemoteLogging:
 _remote = _RemoteLogging()
 
 
-def start_run(*, run_id: str, prompt: str, model: str, project_root: Path) -> bool:
+def start_run(
+    *,
+    run_id: str,
+    prompt: str,
+    model: str,
+    project_root: Path,
+    experiment_tag: str | None = None,
+) -> bool:
     """Start remote logging for one AutoDRC run."""
     return _remote.start_run(
         run_id=run_id,
         prompt=prompt,
         model=model,
         project_root=project_root,
+        experiment_tag=experiment_tag,
     )
 
 
@@ -687,9 +833,14 @@ def emit(line: str) -> None:
     _remote.emit(line)
 
 
-def finish_run(result) -> None:
-    """Finish the remote trace with the run result."""
-    _remote.finish_run(result)
+def record_drc_check(check) -> None:
+    """Mirror one structured DRC check to Langfuse."""
+    _remote.record_drc_check(check)
+
+
+def finish_run(result, metrics=None) -> None:
+    """Finish the remote trace with the run result and metrics."""
+    _remote.finish_run(result, metrics)
 
 
 def close() -> None:

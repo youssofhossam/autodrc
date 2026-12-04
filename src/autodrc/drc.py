@@ -7,10 +7,12 @@ Python validates the trusted sky130A_mr.drc and sends a short KLayout
 
 import hashlib
 import re
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from uuid import uuid4
 
+from autodrc import observability
 from autodrc.tools import call
 
 MAX_DECK_BYTES = 1024 * 1024 - 2048
@@ -257,6 +259,7 @@ async def run_full_drc(session, run_directory, stats):
     reports.mkdir(parents=True, exist_ok=True)
     report_path = reports / f"sky130_{uuid4().hex[:12]}.lyrdb"
 
+    started = time.monotonic()
     result = await call(
         session,
         "drc.run",
@@ -284,10 +287,32 @@ async def run_full_drc(session, run_directory, stats):
     markers = marker_report(report_path, summary)
 
     count = summary["total_items"]
+    stats.setdefault("drc_checks", [])
+    categories = [
+        {
+            "name": str(category.get("name") or ""),
+            "count": category["count"],
+        }
+        for category in summary["categories"]
+        if isinstance(category, dict)
+        and type(category.get("count")) is int
+        and category["count"] > 0
+    ]
+    check = {
+        "check_index": len(stats["drc_checks"]) + 1,
+        "violations": count,
+        "categories": categories,
+        "markers_returned": markers["returned_marker_items"],
+        "markers_truncated": markers["markers_truncated"],
+        "report_file": report_path.name,
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+    }
+    stats["drc_checks"].append(check)
     stats["drc_counts"].append(count)
-    stats["deck_sha256"] = digest
+    stats["last_drc_categories"] = categories
     stats["last_drc_count"] = count
     stats["edits_at_last_drc"] = stats["edits"]
+    observability.record_drc_check(check)
 
     return {
         "rdb_summary": filter_drc_summary_for_llm(summary),
