@@ -9,6 +9,7 @@ import hashlib
 import re
 import time
 import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 from uuid import uuid4
 
@@ -61,8 +62,8 @@ $report = $output_rdb
 $feol = "true"
 $beol = "true"
 $offgrid = "true"
-$floating_met = "true"
-$seal = "true"
+$floating_met = "false"
+$seal = "false"
 $sram_exclude = "false"
 # %include "{text_path}"
 '''
@@ -124,12 +125,42 @@ def _category_lookup_key(value):
     return value
 
 
-def marker_report(report_path, summary):
+def rule_counts(summary):
+    """Return exact, ordered, nonzero rule counts from a complete DRC summary.
+
+    Sequential scheduling must never mistake a missing/malformed count for zero.
+    Normalize only KLayout's surrounding category quotes; preserve rule suffixes.
+    """
+    if not isinstance(summary, dict):
+        raise RuntimeError("DRC summary is invalid")
+    total = summary.get("total_items")
+    categories = summary.get("categories")
+    if type(total) is not int or total < 0 or not isinstance(categories, list):
+        raise RuntimeError("DRC summary totals or categories are invalid")
+    counts = {}
+    for category in categories:
+        if not isinstance(category, dict):
+            raise RuntimeError("DRC category is invalid")
+        name, count = category.get("name"), category.get("count")
+        if not isinstance(name, str) or type(count) is not int or count < 0:
+            raise RuntimeError("DRC category name or count is invalid")
+        key = _category_lookup_key(name)
+        if not key or key in counts:
+            raise RuntimeError("Missing or duplicate normalized DRC category")
+        counts[key] = count
+    if sum(counts.values()) != total:
+        raise RuntimeError("DRC category counts do not match the total")
+    return {key: count for key, count in counts.items() if count}
+
+
+def marker_report(report_path, summary, *, rule_id=None):
     """Parse one native .lyrdb and return bounded, cell-aware marker details.
 
     INPUTS: saved .lyrdb file and trusted DRC summary counts.
     OUTPUT: category, owning cell, geometry values, marker bbox, text messages.
     FAILS: XML invalid, marker count inconsistent, or report missing.
+    In rule-scoped mode, validate all category counts and select the exact rule
+    BEFORE applying the existing LLM marker limit. Keep original item indices.
 
     The marker bbox is the location of a violation, NOT automatically the bbox
     of the physical shape that should be edited. DeepSeek must inspect shapes.
@@ -171,9 +202,32 @@ def marker_report(report_path, summary):
     if len(items) != summary.get("total_items"):
         raise RuntimeError("DRC summary count and marker database disagree")
 
-    # 3. Extract individual markers up to the configured LLM detail limit.
+    # 3. In sequential mode, compare the complete native per-category counts
+    # with the summary, then select the rule BEFORE applying the marker cap.
+    # Baseline mode still returns exactly the first N native items.
+    if rule_id is None:
+        selected = enumerate(items[:MAX_DRC_MARKERS_FOR_LLM], 1)
+        selected_count = len(items)
+    else:
+        if not isinstance(rule_id, str) or not _category_lookup_key(rule_id):
+            raise ValueError("rule_id must be a nonempty category name")
+        rule_id = _category_lookup_key(rule_id)
+        native_counts = Counter()
+        matches = []
+        for index, item in enumerate(items, 1):
+            category = _category_lookup_key(item.findtext("category") or "")
+            if not category:
+                raise RuntimeError("DRC marker has no category")
+            native_counts[category] += 1
+            if category == rule_id:
+                matches.append((index, item))
+        if dict(native_counts) != rule_counts(summary):
+            raise RuntimeError("DRC per-rule summary and marker database disagree")
+        selected_count = len(matches)
+        selected = matches[:MAX_DRC_MARKERS_FOR_LLM]
+
     result = []
-    for index, item in enumerate(items[:MAX_DRC_MARKERS_FOR_LLM], 1):
+    for index, item in selected:
         category = (item.findtext("category") or "").strip()
         values_node = item.find("values")
         raw_values = (
@@ -222,13 +276,68 @@ def marker_report(report_path, summary):
             }
         )
 
-    return {
-        "total_marker_items": len(items),
+    report = {
+        "total_marker_items": selected_count,
         "returned_marker_items": len(result),
-        "markers_truncated": len(items) > len(result),
+        "markers_truncated": selected_count > len(result),
         "units": "micrometers",
         "coordinate_reference": "marker-associated cell (not automatically top cell)",
         "markers": result,
+    }
+    if rule_id is not None:
+        report.update({"rule_id": rule_id, "global_total_marker_items": len(items)})
+    return report
+
+
+def scoped_observation(full_result, run_directory, rule_id):
+    """Project a full-deck result into an active-rule-only model observation.
+
+    The full result remains controller-owned. Re-read its native .lyrdb rather
+    than filtering an already capped marker list. Global totals are separate so
+    that the scoped category/count contract stays internally consistent.
+    This function never runs DRC or changes the working layout.
+    """
+    summary = full_result["rdb_summary"]
+    counts = rule_counts(summary)
+    rule_id = _category_lookup_key(rule_id)
+    if not rule_id:
+        raise ValueError("Active rule must not be empty")
+    name = full_result.get("report_file")
+    if (
+        not isinstance(name, str)
+        or Path(name).name != name
+        or not name.endswith(".lyrdb")
+    ):
+        raise RuntimeError("Invalid native DRC report filename")
+    path = Path(run_directory) / "drc_reports" / name
+    markers = marker_report(path, summary, rule_id=rule_id)
+    active_count = counts.get(rule_id, 0)
+    scoped = {
+        "total_items": active_count,
+        "total_categories_reported": 1,
+        "categories_with_violations": int(active_count > 0),
+        "categories_without_violations": int(active_count == 0),
+        "categories": [
+            dict(category)
+            for category in summary["categories"]
+            if _category_lookup_key(category["name"]) == rule_id
+            and category["count"] > 0
+        ],
+    }
+    # Explicit allowlist: do not expose other rule IDs or marker geometry.
+    return {
+        "active_rule": rule_id,
+        "global_total_items": summary["total_items"],
+        "rdb_summary": scoped,
+        "rdb_markers": markers,
+        "report_file": name,
+        "deck_sha256": full_result["deck_sha256"],
+        "notes": (
+            "The complete deck was executed. rdb_summary and rdb_markers refer "
+            "only to the active rule; global_total_items is the full-deck count. "
+            "Marker cell coordinates do not identify the owning editable shape. "
+            "Inspect cells and instances."
+        ),
     }
 
 
