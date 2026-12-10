@@ -169,9 +169,7 @@ def _kind_for(line: str) -> str:
     return "line"
 
 
-_API_RESPONSE_TOKENS = re.compile(
-    r"tokens_in/out/total\s*\((\d+),\s*(\d+),\s*(\d+)\)"
-)
+_API_RESPONSE_TOKENS = re.compile(r"tokens_in/out/total\s*\((\d+),\s*(\d+),\s*(\d+)\)")
 _API_RESPONSE_ID = re.compile(r"^\s*API RESPONSE\s+(\d+)\b")
 _TOOL_REQUEST_NAME = re.compile(r"^\s*TOOL REQUEST\s+(\S+)")
 
@@ -211,9 +209,9 @@ def _exception_metadata(line: str, level: str) -> dict | None:
         return None
 
     try:
-        formatted = "".join(
-            traceback.format_exception(exc_type, exc_value, exc_tb)
-        )[:8000]
+        formatted = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))[
+            :8000
+        ]
     except Exception:
         formatted = ""
 
@@ -393,9 +391,7 @@ class _RemoteLogging:
                 )
                 self._client = client
 
-                started_utc = datetime.now(timezone.utc).isoformat(
-                    timespec="seconds"
-                )
+                started_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 root_metadata = {
                     "run_id": run_id,
                     "developer": developer,
