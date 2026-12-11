@@ -1,2 +1,4 @@
 def main():
-    print("autodrc")
+    from autodrc.tui import main as tui_main
+
+    tui_main()

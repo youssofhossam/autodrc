@@ -19,12 +19,25 @@ cp .env.example .env
 - Run
 
 ```sh
-# activate the .venv first
-python src/autodrc/agent.py
+# interactive TUI (recommended)
+uv run autodrc
 
-# or with uv direct
+# or, with the .venv activated
+autodrc
+
+# pass the task directly
+uv run autodrc --prompt "Repair the DRC violations in the open layout"
+
+# original headless terminal output
 uv run python src/autodrc/agent.py
+
+# or force headless mode through the console script
+uv run autodrc --no-tui
 ```
+
+In the TUI, tool calls are shown as one-line entries. Click a tool call (or use
+`ctrl+e` to expand/collapse all of them) to read its arguments and output.
+`ctrl+q` quits after the run finishes.
 
 ## Remote logging (optional)
 

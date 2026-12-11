@@ -15,6 +15,7 @@ import shutil
 import sys
 import time
 import traceback
+from contextlib import suppress
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,18 +36,48 @@ MAX_OBSERVATION_CHARS = 30_000
 MAX_DRC_OBSERVATION_CHARS = 60_000
 MAX_NO_TOOL_RECOVERIES = 3
 
+# The TUI installs these hooks so it can render full tool results without
+# changing the trace file, the model conversation, or the agent loop.
+_LOG_SINK = None
+_TOOL_RESULT_HOOK = None
+
+
+def set_log_sink(sink):
+    """Route log lines to ``sink`` instead of stdout; pass None to restore."""
+    global _LOG_SINK
+    _LOG_SINK = sink
+
+
+def set_tool_result_hook(hook):
+    """Receive the untruncated tool result before it is logged."""
+    global _TOOL_RESULT_HOOK
+    _TOOL_RESULT_HOOK = hook
+
+
+def _notify_tool_result(name, payload):
+    """Best-effort UI notification; a broken UI must never stop the agent."""
+    hook = _TOOL_RESULT_HOOK
+    if hook is None:
+        return
+    with suppress(Exception):
+        hook(name, payload)
+
 
 def log(*values):
     """Show event in Terminal AND append to the human-readable trace file."""
     line = " ".join(str(v) for v in values)
-    print(line, flush=True)
+    sink = _LOG_SINK
+    if sink is None:
+        print(line, flush=True)
+    else:
+        # The TUI owns the terminal; a UI failure must not stop a repair run.
+        with suppress(Exception):
+            sink(line)
     with LOG_FILE.open("a", encoding="utf-8") as stream:
         stream.write(line + "\n")
     # Remote logging is additive and guarded; local logging above is authoritative.
-    try:
+    with suppress(Exception):
         observability.emit(line)
-    except Exception:
-        pass
 
 
 def command_line(argv=None):
@@ -1323,6 +1354,7 @@ async def agent_loop(
                         "remaining_budget": remaining_budget(stats),
                     }
                 )
+                _notify_tool_result(name, payload)
                 log("TOOL SKIPPED", name, stop_batch_reason)
                 messages.append(
                     {"role": "tool", "tool_call_id": c.id, "content": payload}
@@ -1488,6 +1520,7 @@ async def agent_loop(
                     raise RuntimeError(
                         "Tool result too large; narrow the selector or limit"
                     )
+                _notify_tool_result(name, payload)
                 log("TOOL RESULT", name, payload[:3500])
                 if context is not None:
                     context.note_read(name, batch_start, c.id, observation)
@@ -1612,6 +1645,7 @@ async def agent_loop(
                         "remaining_budget": remaining_budget(stats),
                     }
                 )
+                _notify_tool_result(name, payload)
                 log("TOOL ERROR", name, payload)
             messages.append(
                 {
@@ -2189,11 +2223,7 @@ def _write_temporary_benchmark(args, stats, outcome):
         candidates = (Path(__file__).with_name("benchmark.py"), ROOT / "benchmark.py")
         path = next((p for p in candidates if p.is_file()), None)
         if path is None:
-            print(
-                "BENCHMARK SKIPPED: local benchmark.py not found",
-                file=sys.stderr,
-                flush=True,
-            )
+            log("BENCHMARK SKIPPED: local benchmark.py not found")
             return
         spec = importlib.util.spec_from_file_location(
             "_autodrc_temporary_benchmark", path
@@ -2250,26 +2280,30 @@ def _write_temporary_benchmark(args, stats, outcome):
             ledger_stats, outcome, MODEL, mode, stats.get("original_unchanged")
         )
         benchmark.append_row(csv_path, row)
-        print("BENCHMARK SAVED:", csv_path, flush=True)
+        log("BENCHMARK SAVED:", csv_path)
     except Exception as error:
         # Missing/invalid ledger, incompatible schema, or I/O failure must
         # never change the repair outcome or prevent Langfuse cleanup.
-        print(
+        log(
             "BENCHMARK WARNING:",
             type(error).__name__,
             str(error)[:500],
-            file=sys.stderr,
-            flush=True,
         )
 
 
 # === TEMPORARY BENCHMARK INTEGRATION: END ===
 
 
-async def main(argv=None):
+async def main(argv=None, *, args=None, prompt=None):
     """Terminal entry point."""
-    args = command_line(argv)
-    prompt = read_prompt(args)
+    if args is None:
+        args = command_line(argv)
+    if prompt is None:
+        prompt = read_prompt(args)
+    else:
+        prompt = prompt.strip()
+        if not prompt:
+            raise ValueError("Task must not be empty")
     stats = new_stats()
     directory = ROOT / "runs" / stats["run_id"]
     outcome = {"status": "RUN_FAILED", "reason": "Unhandled error"}
