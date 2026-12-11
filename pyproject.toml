@@ -1,6 +1,6 @@
 [project]
 name = "autodrc"
-version = "0.1.0"
+version = "0.2.0"
 description = "AutoDRC is an AI-powered system designed to assist with debugging and repairing Design Rule Check (DRC) violations in analog IC layouts."
 readme = "README.md"
 authors = [

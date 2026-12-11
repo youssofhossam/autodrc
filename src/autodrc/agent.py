@@ -2209,91 +2209,6 @@ async def run_experiment(
     return {**result, "mode": mode, "metrics": metrics}
 
 
-# === TEMPORARY BENCHMARK INTEGRATION: START ===
-def _write_temporary_benchmark(args, stats, outcome):
-    """Append one legacy CSV row; optional and never controls agent execution.
-
-    Remove this marked block and the single marked call in main() when
-    experiment metrics move to Langfuse. No changes to benchmark.py required.
-    """
-    try:
-        import importlib.util
-
-        # Support benchmark.py next to agent.py or in the repository root.
-        candidates = (Path(__file__).with_name("benchmark.py"), ROOT / "benchmark.py")
-        path = next((p for p in candidates if p.is_file()), None)
-        if path is None:
-            log("BENCHMARK SKIPPED: local benchmark.py not found")
-            return
-        spec = importlib.util.spec_from_file_location(
-            "_autodrc_temporary_benchmark", path
-        )
-        if spec is None or spec.loader is None:
-            raise RuntimeError("Cannot load local benchmark.py")
-        benchmark = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(benchmark)
-
-        mode = (
-            "rule-sequential+tool-batching"
-            if args.rule_sequential and args.tool_batching
-            else "rule-sequential"
-            if args.rule_sequential
-            else "tool-batching"
-            if args.tool_batching
-            else "baseline"
-        )
-        if getattr(args, "checkpoints", False):
-            mode = mode + "+checkpoints" if mode != "baseline" else "checkpoints"
-        if getattr(args, "exact_shapes", False):
-            mode += "+exact-shapes"
-        # Keep the existing 25-column CSV contract. Use a copy so the
-        # temporary ledger does not modify controller state or metrics.
-        if getattr(args, "layout_hierarchy", False):
-            mode += "+layout-hierarchy"
-        if getattr(args, "batching_guidance", False):
-            mode += "+batching-guidance"
-        if getattr(args, "sliding_window", False):
-            mode += "+sliding-window"
-        if getattr(args, "ignore_li", False):
-            mode += "+ignore-li"
-        ledger_stats = {
-            **{
-                k: v
-                for k, v in stats.items()
-                if k
-                not in (
-                    "_exact_shapes",
-                    "_layout_hierarchy",
-                    "_batching_guidance",
-                    "_active_context",
-                    "_sliding_window",
-                )
-            },
-            "case_id": os.environ.get("BENCHMARK_CASE_ID")
-            or stats.get("case_id")
-            or "unspecified",
-        }
-        csv_path = Path(os.environ.get("BENCHMARK_CSV") or "benchmark.csv").expanduser()
-        if not csv_path.is_absolute():
-            csv_path = ROOT / csv_path
-        row = benchmark.make_row(
-            ledger_stats, outcome, MODEL, mode, stats.get("original_unchanged")
-        )
-        benchmark.append_row(csv_path, row)
-        log("BENCHMARK SAVED:", csv_path)
-    except Exception as error:
-        # Missing/invalid ledger, incompatible schema, or I/O failure must
-        # never change the repair outcome or prevent Langfuse cleanup.
-        log(
-            "BENCHMARK WARNING:",
-            type(error).__name__,
-            str(error)[:500],
-        )
-
-
-# === TEMPORARY BENCHMARK INTEGRATION: END ===
-
-
 async def main(argv=None, *, args=None, prompt=None):
     """Terminal entry point."""
     if args is None:
@@ -2382,9 +2297,6 @@ async def main(argv=None, *, args=None, prompt=None):
     finally:
         ended_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
         elapsed_seconds = time.monotonic() - stats["started_monotonic"]
-        _write_temporary_benchmark(
-            args, stats, outcome
-        )  # TEMPORARY BENCHMARK HOOK: remove with helper
         try:
             metrics_row = metrics.build_row(
                 stats=stats,
