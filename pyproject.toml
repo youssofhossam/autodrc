@@ -1,6 +1,6 @@
 [project]
 name = "autodrc"
-version = "0.1.0"
+version = "0.2.0"
 description = "AutoDRC is an AI-powered system designed to assist with debugging and repairing Design Rule Check (DRC) violations in analog IC layouts."
 readme = "README.md"
 authors = [
@@ -14,6 +14,9 @@ dependencies = [
     "langfuse>=5.2.0",
     "mcp>=2.3.0",
     "openai>=3.62.2",
+    "python-dotenv>=1.2.4",
+    "rich>=13.9",
+    "textual>=0.80",
 ]
 
 [project.scripts]
